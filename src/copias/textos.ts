@@ -1,10 +1,18 @@
 import type { NombreDeIcono } from '@/componentes/Icono';
-import { CopiaMasNueva, CopiaNoValida, DatoQueNoCabe, type Cuenta, type ResumenDeImportacion } from '@/datos/copia';
+import {
+  ArchivoDelRescate,
+  CopiaMasNueva,
+  CopiaNoValida,
+  DatoQueNoCabe,
+  type Cuenta,
+  type ResumenDeImportacion,
+} from '@/datos/copia';
 import { diasEntre, fechaDeInstante, fechaEnFrase } from '@/datos/fechas';
 import { cifra } from '@/inicio/comparar';
 
 // Los textos de la pantalla «Tus datos» que dependen de los datos, los que
-// aprobó Cristian el 25 de noviembre de 2026. Los fijos van en la pantalla.
+// aprobó Cristian el 25 de noviembre de 2026, y el del archivo de la pantalla
+// de rescate, que aprobó el 26. Los fijos van en la pantalla.
 
 /** «1 entreno», «12 entrenos». */
 const cuantos = (n: number, singular: string, plural: string) => (n === 1 ? `1 ${singular}` : `${cifra(n)} ${plural}`);
@@ -141,10 +149,13 @@ export function textoDeLoImportado(resumen: Pick<ResumenDeImportacion, 'entrenos
 
 /**
  * Por qué no se puede importar un archivo, al leerlo o al ver qué cambiaría:
- * no es una copia, está dañada, es de una Quimera más nueva o no se pudo
- * leer.
+ * no es una copia, es el archivo de la pantalla de rescate, está dañada, es
+ * de una Quimera más nueva o no se pudo leer.
  */
 export function mensajeAlLeer(error: unknown): string {
+  if (error instanceof ArchivoDelRescate) {
+    return 'Este archivo es el de la pantalla de rescate, no una copia: Quimera no lo puede importar.';
+  }
   if (error instanceof CopiaNoValida) {
     if (error.tipo === 'noEsCopia') {
       return 'Este archivo no es una copia de Quimera, o está dañado. Prueba con otro.';

@@ -148,6 +148,27 @@ export class CopiaMasNueva extends Error {
   }
 }
 
+/**
+ * El archivo es una base de SQLite, como el archivo de tus datos que guarda la
+ * pantalla de rescate, o el -wal de una base, el segundo de sus archivos tal
+ * cual: lleva datos, pero no es una copia y no se importa.
+ */
+export class ArchivoDelRescate extends Error {
+  constructor() {
+    super('El archivo es una base de SQLite, como el de la pantalla de rescate, y no una copia.');
+    this.name = 'ArchivoDelRescate';
+  }
+}
+
+/**
+ * Cómo empieza el texto de una base de SQLite («SQLite format 3», y después un
+ * carácter nulo que aquí no hace falta mirar) y el de su -wal (los bytes 37 7f
+ * 06, el principio de su marca, que llegan tal cual porque son UTF-8 válido).
+ * Una copia es JSON: empieza por «{», por espacios o por la marca de orden de
+ * bytes, nunca así.
+ */
+const CABECERAS_DE_SQLITE = ['SQLite format 3', `7${String.fromCharCode(0x7f, 0x06)}`];
+
 // El esquema de la versión 1. Repite las comprobaciones de la base
 // (src/datos/migraciones.ts) para dar un error claro antes de escribir nada, y
 // no acepta campos que no conoce. Además, rechaza lo que la base guardaría
@@ -634,10 +655,15 @@ export async function apuntarUltimaCopiaEn(tx: Transaccion, hecha: number, ahora
 
 /**
  * Lee el texto de un fichero de copia y lo comprueba entero antes de tocar la
- * base. Lanza CopiaNoValida si no es una copia de Quimera o está dañada, y
- * CopiaMasNueva si es de una versión del formato que esta Quimera no conoce.
+ * base. Lanza CopiaNoValida si no es una copia de Quimera o está dañada,
+ * CopiaMasNueva si es de una versión del formato que esta Quimera no conoce, y
+ * ArchivoDelRescate si es una base de SQLite o su -wal, como los archivos de
+ * la pantalla de rescate.
  */
 export function leerCopia(texto: string): Copia {
+  if (CABECERAS_DE_SQLITE.some((cabecera) => texto.startsWith(cabecera))) {
+    throw new ArchivoDelRescate();
+  }
   let datos: unknown;
   try {
     // Un editor de texto puede haber guardado el fichero con la marca de orden de bytes (U+FEFF) delante.

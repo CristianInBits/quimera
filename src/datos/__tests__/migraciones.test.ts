@@ -9,7 +9,7 @@ import { CATALOGO, CATALOGO_VERSION, sincronizarCatalogoEn } from '@/datos/catal
 import { guardarEntrenoEn, leerEntreno } from '@/datos/entrenos';
 import { huella } from '@/datos/huella';
 import { MIGRACIONES } from '@/datos/migraciones';
-import { prepararBase } from '@/datos/preparar';
+import { BaseMasNueva, prepararBase } from '@/datos/preparar';
 import { abrirBaseDePrueba, type BaseDePrueba } from '@/pruebas/baseDePrueba';
 import { T0, abrirBasePreparada, generadorDeIds, gimnasioConCalentamiento, hyroxConDescansos } from '@/pruebas/datos';
 
@@ -122,10 +122,32 @@ describe('Preparar la base', () => {
     expect(version(db)).toBe(migraciones.length);
   });
 
-  it('rechaza una base de una Quimera más nueva', async () => {
+  it('rechaza una base de una Quimera más nueva, con su propia clase de error y sin tocarla', async () => {
     const db = abrir();
     await db.execAsync('PRAGMA user_version = 99');
-    await expect(prepararBase(db, { ahora: () => T0 })).rejects.toThrow(/más nueva/);
+    const error = await prepararBase(db, { ahora: () => T0 }).catch((e: unknown) => e);
+    // La pantalla de rescate reconoce el caso por la clase, no por el texto.
+    expect(error).toBeInstanceOf(BaseMasNueva);
+    expect(error).toMatchObject({
+      name: 'BaseMasNueva',
+      versionDeLaBase: 99,
+      versionDeLaApp: MIGRACIONES.length,
+      message: `La base es de una Quimera más nueva que esta (versión 99 de la base y ${MIGRACIONES.length} de la app). Actualiza Quimera.`,
+    });
+    expect(version(db)).toBe(99);
+    expect(tablas(db)).toEqual([]);
+  });
+
+  it('una base al día también es «más nueva» para una Quimera con una migración menos, sin escribir nada', async () => {
+    // Así se finge la base más nueva en la prueba del móvil, sin cambiar la base.
+    const db = await abrirBasePreparada();
+    abiertas.push(db);
+    const antes = { tablas: tablas(db), huellas: await huellasGuardadas(db) };
+    await expect(prepararBase(db, { ahora: () => T0, migraciones: MIGRACIONES.slice(0, -1) })).rejects.toBeInstanceOf(
+      BaseMasNueva,
+    );
+    expect(version(db)).toBe(MIGRACIONES.length);
+    expect({ tablas: tablas(db), huellas: await huellasGuardadas(db) }).toEqual(antes);
   });
 
   it('si una migración falla, no aplica ninguna de las pendientes', async () => {

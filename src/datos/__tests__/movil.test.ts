@@ -1,3 +1,9 @@
+describe('El nombre de la base', () => {
+  it('es «quimera.db» y no cambia nunca: con otro, la app abriría una base vacía y los entrenos se quedarían en la vieja', () => {
+    expect(jest.requireActual<{ NOMBRE_DE_LA_BASE: string }>('@/datos/movil').NOMBRE_DE_LA_BASE).toBe('quimera.db');
+  });
+});
+
 // La versión de la app que va en cada copia. Las pruebas de las pantallas
 // simulan @/datos/movil entero, y el expo-constants de jest-expo no trae la
 // versión de app.json: aquí se simula expo-constants.

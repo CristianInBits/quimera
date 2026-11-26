@@ -13,6 +13,25 @@ export type OpcionesDePreparar = {
 export type EstadoDeLaBase = { version: number; sqlite: string; ejercicios: number };
 
 /**
+ * La base es de una Quimera más nueva que esta: tiene más migraciones de las
+ * que esta conoce. No se toca, y la pantalla de rescate pide actualizar
+ * Quimera; la reconoce por su clase, no por el texto.
+ */
+export class BaseMasNueva extends Error {
+  readonly versionDeLaBase: number;
+  readonly versionDeLaApp: number;
+  constructor(versionDeLaBase: number, versionDeLaApp: number) {
+    super(
+      `La base es de una Quimera más nueva que esta (versión ${versionDeLaBase} de la base y ` +
+        `${versionDeLaApp} de la app). Actualiza Quimera.`,
+    );
+    this.name = 'BaseMasNueva';
+    this.versionDeLaBase = versionDeLaBase;
+    this.versionDeLaApp = versionDeLaApp;
+  }
+}
+
+/**
  * Prepara la base cada vez que se abre: los ajustes de la conexión, las
  * migraciones pendientes y el catálogo de ejercicios. En el móvil es el onInit
  * del SQLiteProvider.
@@ -43,10 +62,7 @@ export async function prepararBase(
     // solapan, la segunda ve lo que la primera ya aplicó.
     const actual = await leerVersion(tx);
     if (actual > migraciones.length) {
-      throw new Error(
-        `La base es de una Quimera más nueva que esta (versión ${actual} de la base y ` +
-          `${migraciones.length} de la app). Actualiza Quimera.`,
-      );
+      throw new BaseMasNueva(actual, migraciones.length);
     }
     if (actual > 0) {
       await comprobarHuellas(tx, migraciones.slice(0, actual));

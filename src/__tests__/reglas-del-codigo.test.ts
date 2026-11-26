@@ -77,6 +77,24 @@ describe('Las reglas del código', () => {
     expect(incumplen(/useSQLiteContext|openDatabase(Async|Sync)/, fueraDeDatos)).toEqual([]);
   });
 
+  it('nadie borra la base ni escribe encima, y solo el rescate busca sus archivos y la copia', () => {
+    expect(
+      incumplen(/deleteDatabase(Async|Sync)|backupDatabase(Async|Sync)|importDatabaseFromAsset|assetSource|forceOverwrite/),
+    ).toEqual([]);
+    // El rescate es lo único que hace direcciones en la carpeta de la base, y no las borra.
+    expect(incumplen(/defaultDatabaseDirectory|databasePath/, (ruta) => ruta !== 'datos/rescate.ts')).toEqual([]);
+    // La carpeta de documentos lleva la de las bases: nadie la usa, y las copias van a la caché.
+    expect(incumplen(/Paths\.document\b|documentDirectory|expo-file-system\/legacy/)).toEqual([]);
+    expect(incumplen(/VACUUM\s+INTO/i, (ruta) => ruta !== 'datos/rescate.ts')).toEqual([]);
+  });
+
+  it('el nombre de la base sale solo de NOMBRE_DE_LA_BASE: la prueba en el móvil la cambia ahí', () => {
+    expect(incumplen(/quimera(-pruebas)?\.db\b/, (ruta) => ruta !== 'datos/movil.ts')).toEqual([]);
+    // Lo usan solo la raíz, que abre la base, y el rescate, que la lee.
+    const loUsan = ['datos/movil.ts', 'datos/rescate.ts', 'app/_layout.tsx'];
+    expect(incumplen(/NOMBRE_DE_LA_BASE/, (ruta) => !loUsan.includes(ruta))).toEqual([]);
+  });
+
   it('el azar sale de getRandomValues: getRandomBytes usa Math.random en desarrollo', () => {
     expect(incumplen(/getRandomBytes/)).toEqual([]);
   });

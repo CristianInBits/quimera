@@ -10,6 +10,8 @@ Este documento explica qué lleva una copia, cómo se hace y todo lo que puede p
 - **Marca de borrado:** la columna `borrado`. Un entreno borrado no desaparece de la base: se queda marcado, para que el borrado viaje en las copias y el entreno no reaparezca al importar en otro móvil.
 - **Persona:** el identificador que dice de quién son los datos de una instalación de Quimera. Se explica en «De quién es la copia».
 - **Transacción:** un grupo de escrituras en la base que entra entero o no entra nada.
+- **El -wal:** `quimera.db-wal`, el archivo donde el modo WAL (write-ahead log) de SQLite guarda los cambios de la base hasta pasarlos al archivo principal. Por eso, sin su -wal, el archivo principal puede no llevar parte de los datos, o ninguno: SQLite solo los pasa al principal cada 1000 páginas de cambios o al cerrar la base, que en el móvil casi no se cierra. SQLite usa además `quimera.db-shm`, un índice del -wal que rehace solo y que no hace falta guardar.
+- **VACUUM INTO:** la orden de SQLite que escribe la base entera en un archivo nuevo, también con lo que todavía está en el -wal, sin cambiar la base.
 
 ## Para qué sirve
 
@@ -63,6 +65,7 @@ Se guarda en el ajuste local `local.ultima_copia`, en milisegundos, y no viaja: 
 2. Con «Leyendo la copia» a la vista, Quimera lee el archivo entero y lo comprueba antes de tocar nada:
    - un archivo de más de 50 MB no se lee, porque no es una copia: diez años de entrenos diarios no llegan a la mitad;
    - el texto se saca de los bytes como UTF-8, igual en Android y en el iPhone, y vale también con la marca de orden de bytes delante, como lo guardan algunos editores de texto; lo que no es UTF-8 no falla al leerlo, pero una foto, por ejemplo, deja de ser JSON;
+   - una base de SQLite o su -wal, como los archivos que guardará la pantalla de rescate, se reconocen por su cabecera y no se leen como copia;
    - tiene que ser JSON con `"formato": "quimera"`, y una versión del formato más nueva pide actualizar Quimera;
    - cada campo pasa las comprobaciones de la base y algunas más, sin campos desconocidos ni identificadores repetidos; los casos están en «Archivos que no se importan»;
    - después, todavía con «Leyendo la copia», se compara con el móvil: cada disciplina de los entrenos tiene que existir en el móvil, y cada ejercicio de las series, en el móvil o entre los ejercicios propios de la copia.
@@ -140,9 +143,10 @@ Cada caso sale en rojo en la tarjeta, sin tocar nada, con el botón «Importar o
 
 | Qué pasa | Qué dice la tarjeta |
 |---|---|
-| No es JSON, es JSON de otra cosa o pasa de 50 MB; también lo que no es texto, como una foto elegida por error, que al sacar su texto como UTF-8 deja de ser JSON | «Este archivo no es una copia de Quimera, o está dañado. Prueba con otro.» |
+| No es JSON, es JSON de otra cosa o pasa de 50 MB; también lo que no es texto, como una foto elegida por error, que al sacar su texto como UTF-8 deja de ser JSON, salvo una base de SQLite o su -wal, que tienen su propia fila | «Este archivo no es una copia de Quimera, o está dañado. Prueba con otro.» |
 | Es una copia, pero algo no vale | «La copia está dañada y no se puede importar. Prueba con otra. (detalle)», con dónde está el primer problema |
 | Es de una versión del formato más nueva, o usa una disciplina o un ejercicio que este móvil no conoce y viene de una base o de un catálogo más nuevos | «La copia es de una Quimera más nueva que esta. Actualiza Quimera para importarla.» |
+| Es una base de SQLite o su -wal, como el archivo de tus datos y los archivos de la base tal cual que guardará la pantalla de rescate: se reconocen por su cabecera, «SQLite format 3» o los bytes 37 7f 06 | «Este archivo es el de la pantalla de rescate, no una copia: Quimera no lo puede importar.» |
 | No se puede leer el archivo, por ejemplo por falta de permiso, o falla otra cosa al leerlo o al compararlo con el móvil, como la lectura de la base del móvil | «No se pudo leer el archivo. Prueba otra vez. (detalle)», con el error en el detalle |
 
 Una copia está dañada si tiene, por ejemplo:
@@ -184,7 +188,7 @@ Hay un caso que las comprobaciones no ven y que solo sale al tocar «Importar»:
 
 ## Lo que falta
 
-- **La pantalla de rescate:** si la base no se puede preparar, la app enseñará el error y dejará compartir el archivo de la base tal cual, en vez de cerrarse sin ningún mensaje, como pasaría hoy en una compilación de producción; en desarrollo sale la pantalla roja de error. La base no se borra nunca.
+- **La pantalla de rescate:** si la base no se puede abrir o preparar, la app enseñará qué pasa y dejará guardar «el archivo de tus datos», en vez de cerrarse sin ningún mensaje, como pasaría hoy en una compilación de producción; en desarrollo sale la pantalla roja de error. La base no se borra nunca. Ya está hecho lo que la pantalla necesita de la base, en `src/datos/rescate.ts`: reconocer el caso de cada fallo (una base de una Quimera más nueva, el móvil sin sitio, el archivo de la base dañado o cualquier otro), hacer con `VACUUM INTO` un solo archivo con todo, también lo que todavía está en el -wal, sin cambiar la base, y dar los archivos de la base tal cual para cuando ese archivo no se pueda hacer. Si hay datos que guardar lo mira SQLite, y no expo-file-system: en Expo Go de Android se espera que expo-sqlite abra la base fuera de la carpeta que expo-file-system deja leer; si es así, allí los archivos tal cual solo se podrán probar con una compilación propia de Quimera (development build), y no con Expo Go.
 - **El recordatorio mensual:** si hace más de un mes de la última copia y hay entrenos, Inicio lo dirá con un aviso que lleva a «Tus datos». Falta decidir desde cuándo cuenta el mes en un móvil con entrenos que todavía no ha hecho ninguna copia.
 - **Probarlo en un iPhone:** en un móvil, las copias solo se han probado en Android, también con TalkBack. Falta probar en un iPhone la hoja de compartir, el selector de archivos, la lectura del archivo y VoiceOver.
 - **«Tus datos» con la letra más grande del iPhone:** con los tamaños de letra de accesibilidad, en los iPhone de 375 puntos de ancho, algunas palabras se parten por dentro, como «Preparando» de «Preparando la copia» desde el 214 %, y más palabras desde el 264 %. Falta una pasada de diseño antes de publicar en el iPhone; en Android, al 200 %, no se parte nada desde Android 14.
@@ -197,11 +201,13 @@ Hay un caso que las comprobaciones no ven y que solo sale al tocar «Importar»:
 | Los sellos: el mínimo, el máximo y cómo crecen | `src/datos/sellos.ts` |
 | Los ajustes que viajan y los «local.*» | `src/datos/ajustes.ts` |
 | Las claves del catálogo y su versión | `src/datos/catalogo.ts` |
+| El nombre de la base y su preparación al abrirla, con el error de la base de una Quimera más nueva | `src/datos/movil.ts` y `src/datos/preparar.ts` |
+| Lo que la pantalla de rescate necesita de la base: el caso de cada fallo, el archivo de tus datos y los archivos tal cual | `src/datos/rescate.ts` |
 | Preparar, compartir y elegir los archivos | `src/copias/archivos.ts` |
 | Los textos que dependen de los datos | `src/copias/textos.ts` |
 | La pantalla «Tus datos» | `src/app/tus-datos.tsx` |
 | El botón y la pista de Inicio | `src/app/(pestanas)/index.tsx` |
-| Las pruebas | `src/datos/__tests__/copia.test.ts`, `src/datos/__tests__/sellos.test.ts`, `src/copias/__tests__/`, `src/__tests__/tus-datos.test.tsx` y, para el botón y la pista de Inicio, `src/__tests__/inicio.test.tsx` |
+| Las pruebas | `src/datos/__tests__/copia.test.ts`, `src/datos/__tests__/sellos.test.ts`, `src/datos/__tests__/rescate.test.ts`, `src/copias/__tests__/`, `src/__tests__/tus-datos.test.tsx` y, para el botón y la pista de Inicio, `src/__tests__/inicio.test.tsx`; para la base de una Quimera más nueva, `src/datos/__tests__/migraciones.test.ts`; para el nombre de la base, `src/datos/__tests__/movil.test.ts` y `src/__tests__/raiz.test.tsx`; y para que nadie borre la base ni use su nombre fuera de `NOMBRE_DE_LA_BASE`, `src/__tests__/reglas-del-codigo.test.ts` |
 | Las copias fijadas de la versión 1, que no cambian nunca | `src/datos/__tests__/copia-v1*.json` |
 
 ## Al cambiar el formato
@@ -220,6 +226,6 @@ En Jest, la hoja de compartir y el selector de archivos van simulados, y el lect
 
 Lo que entra al importar solo se puede borrar, y sus marcas de borrado viajan para siempre en las copias. Por eso, en la base de verdad solo se prueba lo que no cambia nada: hacer la copia, guardarla e importarla otra vez.
 
-Lo demás se prueba en una base aparte. Durante la prueba, y sin hacer commit, `src/app/_layout.tsx` abre `quimera-pruebas.db` en vez de `quimera.db`. Allí se restaura la copia de verdad, como en un móvil nuevo, y se importan copias inventadas: una de otra persona, una de otro móvil propio, la misma después de corregir, borrar y añadir entrenos, y archivos que no valen. Al acabar, `_layout.tsx` vuelve a abrir `quimera.db`.
+Lo demás se prueba en una base aparte. Durante la prueba, y sin hacer commit, `NOMBRE_DE_LA_BASE`, en `src/datos/movil.ts`, pasa de `quimera.db` a `quimera-pruebas.db`; la abren el `SQLiteProvider` de la raíz y `src/datos/rescate.ts`, para la pantalla de rescate. Mientras dura el cambio, `src/datos/__tests__/movil.test.ts` falla, así que `npm test`, que se lanza antes de cada commit, avisa si el cambio se ha quedado puesto. En `quimera-pruebas.db` se restaura la copia de verdad, como en un móvil nuevo, y se importan copias inventadas: una de otra persona, una de otro móvil propio, la misma después de corregir, borrar y añadir entrenos, y archivos que no valen. Al acabar, `NOMBRE_DE_LA_BASE` vuelve a `quimera.db`.
 
 Las copias inventadas no están en el repositorio. Se hacen con las funciones de la app sobre una base de prueba de node:sqlite, como `copiaDeOtroMovil` en `src/__tests__/tus-datos.test.tsx`, con ejercicios del catálogo y notas inventadas, sin datos de nadie. Los archivos que no valen salen de ellas: una copia con un campo estropeado, como una fecha que no existe, otra con una versión del formato más nueva y un archivo que no es JSON.

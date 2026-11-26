@@ -36,7 +36,7 @@ jest.mock('expo-glass-effect', () => {
 });
 jest.mock('@/datos/movil', () => {
   const { generadorDeIds } = jest.requireActual('@/pruebas/datos');
-  return { nuevoId: generadorDeIds(), prepararBaseDelMovil: async () => undefined };
+  return { nuevoId: generadorDeIds(), prepararBaseDelMovil: async () => undefined, NOMBRE_DE_LA_BASE: 'quimera.db' };
 });
 
 const RUTAS = {

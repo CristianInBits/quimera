@@ -1,5 +1,6 @@
 /// <reference types="node" />
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { z } from 'zod';
@@ -9,6 +10,7 @@ import { p, puertaDe } from '@/datos/base';
 import { CATALOGO_VERSION } from '@/datos/catalogo';
 import {
   apuntarUltimaCopiaEn,
+  ArchivoDelRescate,
   CopiaMasNueva,
   CopiaNoValida,
   crearCopiaEn,
@@ -422,6 +424,38 @@ describe.each(['real', 'integer'] as const)('La copia de los datos, con los núm
     it('una copia de una versión del formato más nueva pide actualizar Quimera', async () => {
       const copia = { ...(await copiar(origen)), version: 2 };
       expect(errorDe(() => leerCopia(JSON.stringify(copia)))).toBeInstanceOf(CopiaMasNueva);
+    });
+
+    it('una base de SQLite y su -wal, como los archivos de la pantalla de rescate, se reconocen: no son copias', async () => {
+      // Archivos de verdad, leídos como los lee la pantalla: sus bytes, como UTF-8.
+      const carpeta = mkdtempSync(join(tmpdir(), 'quimera-base-'));
+      let db: BaseDePrueba | undefined;
+      try {
+        const ruta = join(carpeta, 'quimera.db');
+        db = await abrirBasePreparada({ fichero: ruta });
+        await db.execAsync('PRAGMA wal_autocheckpoint = 0');
+        await guardar(db, hyroxConDescansos(nuevoId), T0);
+        // Con la base abierta, el último entreno sigue en el -wal.
+        for (const archivo of [ruta, `${ruta}-wal`]) {
+          const error = errorDe(() => leerCopia(new TextDecoder().decode(readFileSync(archivo))));
+          expect(error).toBeInstanceOf(ArchivoDelRescate);
+          expect(error).toMatchObject({
+            message: 'El archivo es una base de SQLite, como el de la pantalla de rescate, y no una copia.',
+          });
+        }
+      } finally {
+        // Cerrada antes de borrar la carpeta: en Windows, una base abierta no se deja borrar.
+        db?.cerrar();
+        rmSync(carpeta, { recursive: true, force: true });
+      }
+      // Basta con el principio de la cabecera, sin su carácter nulo, que no hace falta mirar.
+      expect(errorDe(() => leerCopia('SQLite format 3'))).toBeInstanceOf(ArchivoDelRescate);
+      // Solo cuenta al principio, y tal cual.
+      const nulo = String.fromCharCode(0);
+      expect(errorDe(() => leerCopia(` SQLite format 3${nulo}`))).toMatchObject({ tipo: 'noEsCopia' });
+      expect(errorDe(() => leerCopia(`sqlite format 3${nulo}`))).toMatchObject({ tipo: 'noEsCopia' });
+      expect(errorDe(() => leerCopia(`{"notas":"SQLite format 3"}`))).toMatchObject({ tipo: 'noEsCopia' });
+      expect(errorDe(() => leerCopia(`7${String.fromCharCode(0x7f)}`))).toMatchObject({ tipo: 'noEsCopia' });
     });
 
     it('un fichero guardado con la marca de orden de bytes delante se lee igual', async () => {

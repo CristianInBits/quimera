@@ -1,7 +1,14 @@
 /// <reference types="node" />
 import { shareAsync } from 'expo-sharing';
 
-import { compartir, elegirArchivo, prepararArchivo, TAMANO_MAXIMO } from '@/copias/archivos';
+import {
+  compartir,
+  compartirArchivoDelRescate,
+  elegirArchivo,
+  prepararArchivo,
+  TAMANO_MAXIMO,
+  TIPO_DE_LOS_ARCHIVOS_DEL_RESCATE,
+} from '@/copias/archivos';
 
 // expo-file-system, simulado con un disco en memoria: las carpetas que
 // existen y lo que guarda cada archivo, por su dirección: un texto, que se
@@ -145,6 +152,22 @@ describe('Los archivos de las copias', () => {
     await compartir(`${CARPETA}quimera-2026-11-25-1830.json`);
     expect(shareAsync).toHaveBeenCalledTimes(1);
     expect(shareAsync).toHaveBeenCalledWith(`${CARPETA}quimera-2026-11-25-1830.json`, { mimeType: 'application/json' });
+  });
+
+  it('comparte con otro tipo si se le dice', async () => {
+    await compartir('file:///cache/otro.txt', 'text/plain');
+    expect(shareAsync).toHaveBeenCalledTimes(1);
+    expect(shareAsync).toHaveBeenCalledWith('file:///cache/otro.txt', { mimeType: 'text/plain' });
+  });
+
+  it('comparte los archivos de la pantalla de rescate como binarios, para que el iPhone no les cambie el nombre', async () => {
+    expect(TIPO_DE_LOS_ARCHIVOS_DEL_RESCATE).toBe('application/octet-stream');
+    await compartirArchivoDelRescate('file:///cache/rescate/rescate-quimera-2026-11-26-0130.db');
+    await compartirArchivoDelRescate('file:///data/SQLite/quimera.db-wal');
+    expect(jest.mocked(shareAsync).mock.calls).toEqual([
+      ['file:///cache/rescate/rescate-quimera-2026-11-26-0130.db', { mimeType: 'application/octet-stream' }],
+      ['file:///data/SQLite/quimera.db-wal', { mimeType: 'application/octet-stream' }],
+    ]);
   });
 
   describe('al elegir uno para importarlo', () => {

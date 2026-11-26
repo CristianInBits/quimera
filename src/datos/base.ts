@@ -7,7 +7,10 @@
 // En el móvil hay una sola conexión con la base, y lo que se hace con ella
 // mientras una escritura tiene su transacción abierta entra en esa
 // transacción: una pantalla que leyera mientras se guarda un entreno lo vería
-// a medias. Por eso todo pasa por la puerta, de una tarea en una.
+// a medias. Por eso todo pasa por la puerta, de una tarea en una. La única
+// excepción es el rescate (datos/rescate.ts), para la pantalla que sale cuando
+// la base no se puede abrir o preparar: abre una segunda conexión, solo suya y
+// solo para leerla.
 
 export type Valor = string | number | null;
 export type Parametros = Record<string, Valor>;

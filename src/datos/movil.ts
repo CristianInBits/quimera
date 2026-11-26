@@ -8,6 +8,16 @@ import { prepararBase } from './preparar';
 // Lo que une los módulos de datos con el móvil: su reloj, su azar, la base de
 // expo-sqlite y la versión de la app.
 
+/**
+ * El archivo de la base, en la carpeta de bases de expo-sqlite. Lo abren el
+ * SQLiteProvider de la raíz y src/datos/rescate.ts, para la pantalla de
+ * rescate. En el código que se sube es siempre «quimera.db»: con otro nombre,
+ * la app abriría una base vacía y los entrenos se quedarían en la vieja. Solo
+ * la prueba en el móvil lo cambia aquí, sin commit, y así el rescate abre la
+ * misma base que la raíz.
+ */
+export const NOMBRE_DE_LA_BASE = 'quimera.db';
+
 /** La versión de la app que va en cada copia, la de app.json, como «1.0.0». */
 export const VERSION_DE_LA_APP = Constants.expoConfig?.version ?? 'desconocida';
 

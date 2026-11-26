@@ -8,7 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
-import { prepararBaseDelMovil } from '@/datos/movil';
+import { NOMBRE_DE_LA_BASE, prepararBaseDelMovil } from '@/datos/movil';
 import { PALETAS } from '@/tema/colores';
 import { NUNITO, titulos } from '@/tema/medidas';
 
@@ -54,7 +54,7 @@ export default function Raiz() {
 
   if (!listas) return null;
   return (
-    <SQLiteProvider databaseName="quimera.db" onInit={prepararBaseDelMovil}>
+    <SQLiteProvider databaseName={NOMBRE_DE_LA_BASE} onInit={prepararBaseDelMovil}>
       <ThemeProvider value={tema}>
         <Stack
           screenOptions={{

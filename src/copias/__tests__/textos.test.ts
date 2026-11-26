@@ -9,7 +9,7 @@ import {
   textoDeLaUltimaCopia,
   textoDeLoImportado,
 } from '@/copias/textos';
-import { CopiaMasNueva, CopiaNoValida, DatoQueNoCabe, type Cuenta } from '@/datos/copia';
+import { ArchivoDelRescate, CopiaMasNueva, CopiaNoValida, DatoQueNoCabe, type Cuenta } from '@/datos/copia';
 import { cifra } from '@/inicio/comparar';
 
 /** Las cuentas de una importación, con lo que no se diga a cero. */
@@ -152,7 +152,7 @@ describe('Los textos de «Tus datos»', () => {
   });
 
   describe('los mensajes de error', () => {
-    it('al leer: no es una copia, está dañada, es más nueva o no se pudo leer', () => {
+    it('al leer: no es una copia, es el archivo de la pantalla de rescate, está dañada, es más nueva o no se pudo leer', () => {
       expect(mensajeAlLeer(new CopiaNoValida('noEsCopia'))).toBe(
         'Este archivo no es una copia de Quimera, o está dañado. Prueba con otro.',
       );
@@ -162,6 +162,9 @@ describe('Los textos de «Tus datos»', () => {
       expect(mensajeAlLeer(new CopiaNoValida('danada'))).toBe('La copia está dañada y no se puede importar. Prueba con otra.');
       expect(mensajeAlLeer(new CopiaMasNueva())).toBe(
         'La copia es de una Quimera más nueva que esta. Actualiza Quimera para importarla.',
+      );
+      expect(mensajeAlLeer(new ArchivoDelRescate())).toBe(
+        'Este archivo es el de la pantalla de rescate, no una copia: Quimera no lo puede importar.',
       );
       expect(mensajeAlLeer(new Error('sin permiso'))).toBe('No se pudo leer el archivo. Prueba otra vez. (Error: sin permiso)');
     });

@@ -7,6 +7,7 @@ import Historial from '@/app/(pestanas)/historial';
 import Pestanas from '@/app/(pestanas)/_layout';
 import Inicio from '@/app/(pestanas)/index';
 import Raiz from '@/app/_layout';
+import { prepararBaseDelMovil } from '@/datos/movil';
 import type { BaseDePrueba } from '@/pruebas/baseDePrueba';
 import { abrirBasePreparada } from '@/pruebas/datos';
 
@@ -14,8 +15,18 @@ import { abrirBasePreparada } from '@/pruebas/datos';
 // las demás pruebas las fuentes cargan siempre; aquí useFonts dice lo que haga
 // falta, y la pantalla de carga es un simulacro que apunta si se esconde.
 let mockBase: BaseDePrueba;
+/** Lo que la raíz le pasa al SQLiteProvider en cada pintada. */
+const mockProveedor: Record<string, unknown>[] = [];
+// Otro nombre que el de verdad, para que la prueba falle si la raíz no abre la base de NOMBRE_DE_LA_BASE.
+jest.mock('@/datos/movil', () => ({
+  ...jest.requireActual<object>('@/datos/movil'),
+  NOMBRE_DE_LA_BASE: 'quimera-pruebas.db',
+}));
 jest.mock('expo-sqlite', () => ({
-  SQLiteProvider: ({ children }: { children: unknown }) => children,
+  SQLiteProvider: ({ children, ...props }: { children: unknown }) => {
+    mockProveedor.push(props);
+    return children;
+  },
   useSQLiteContext: () => mockBase,
 }));
 jest.mock('expo-splash-screen', () => ({
@@ -53,6 +64,15 @@ describe('La raíz de la app', () => {
     await renderRouter(RUTAS, { initialUrl: '/' });
     expect(await screen.findByText(LEMA)).toBeOnTheScreen();
     expect(SplashScreen.hideAsync).toHaveBeenCalled();
+  });
+
+  it('abre la base de NOMBRE_DE_LA_BASE en su carpeta de siempre, y la prepara al abrirla', async () => {
+    jest.mocked(useFonts).mockReturnValue([true, null]);
+    mockProveedor.length = 0;
+    await renderRouter(RUTAS, { initialUrl: '/' });
+    expect(await screen.findByText(LEMA)).toBeOnTheScreen();
+    // Sin directory ni assetSource: el rescate busca la base en la carpeta de siempre de expo-sqlite.
+    expect(mockProveedor.at(-1)).toEqual({ databaseName: 'quimera-pruebas.db', onInit: prepararBaseDelMovil });
   });
 
   it('si las fuentes no cargan, la app sigue con la letra del sistema y quita la pantalla de carga', async () => {

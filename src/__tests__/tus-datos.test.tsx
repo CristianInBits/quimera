@@ -43,7 +43,12 @@ jest.mock('expo-sqlite', () => ({
 // La versión de la app sale de app.json, que Jest no tiene: aquí es la 1.0.0.
 jest.mock('@/datos/movil', () => {
   const { generadorDeIds } = jest.requireActual('@/pruebas/datos');
-  return { nuevoId: generadorDeIds(), prepararBaseDelMovil: async () => undefined, VERSION_DE_LA_APP: '1.0.0' };
+  return {
+    nuevoId: generadorDeIds(),
+    prepararBaseDelMovil: async () => undefined,
+    VERSION_DE_LA_APP: '1.0.0',
+    NOMBRE_DE_LA_BASE: 'quimera.db',
+  };
 });
 jest.mock('@/copias/archivos', () => ({
   ...jest.requireActual('@/copias/archivos'),
@@ -648,6 +653,12 @@ describe('Tus datos', () => {
 
     it.each([
       ['un archivo que no es una copia', () => elegir('hola'), NO_ES_COPIA],
+      [
+        'el archivo de la pantalla de rescate',
+        // Una base de SQLite, leída como texto: empieza por su cabecera, con su carácter nulo.
+        () => elegir(`SQLite format 3${String.fromCharCode(0)}${String.fromCharCode(0xfffd).repeat(64)}`),
+        'Este archivo es el de la pantalla de rescate, no una copia: Quimera no lo puede importar.',
+      ],
       [
         'una copia dañada',
         () => {

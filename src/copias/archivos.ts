@@ -2,7 +2,10 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { shareAsync } from 'expo-sharing';
 
 // Lo que «Tus datos» hace con los archivos del móvil: preparar el de una
-// copia para compartirlo y elegir el de una copia para importarlo.
+// copia para compartirlo y elegir el de una copia para importarlo. Los
+// archivos de la pantalla de rescate se comparten con
+// compartirArchivoDelRescate(), que les pone su tipo; la pantalla de rescate
+// no llama a compartir().
 
 /**
  * Lo más que puede medir el archivo de una copia, 50 MB: diez años de
@@ -40,12 +43,28 @@ export async function prepararArchivo(nombre: string, texto: string): Promise<st
 }
 
 /**
- * Abre la hoja de compartir del sistema con el archivo de una copia. Acaba al
- * cerrarse la hoja, se haya guardado el archivo o no: ni Android ni el iPhone
- * lo dicen. Sin título: Android no lo enseña al compartir.
+ * Abre la hoja de compartir del sistema con un archivo, por defecto el de una
+ * copia, en JSON. Acaba al cerrarse la hoja, se haya guardado el archivo o no:
+ * ni Android ni el iPhone lo dicen. Sin título: Android no lo enseña al
+ * compartir. En el iPhone, un tipo cuya extensión no es la del archivo se la
+ * añade al nombre: los archivos de la pantalla de rescate, que no son JSON, van
+ * como application/octet-stream, que no cambia nada.
  */
-export async function compartir(uri: string): Promise<void> {
-  await shareAsync(uri, { mimeType: 'application/json' });
+export async function compartir(uri: string, tipo = 'application/json'): Promise<void> {
+  await shareAsync(uri, { mimeType: tipo });
+}
+
+/** El tipo de los archivos de la pantalla de rescate: no son JSON, y en el iPhone no les cambia el nombre. */
+export const TIPO_DE_LOS_ARCHIVOS_DEL_RESCATE = 'application/octet-stream';
+
+/**
+ * Abre la hoja de compartir con un archivo de la pantalla de rescate: el de tus
+ * datos o uno de la base tal cual. Con el tipo de JSON, el iPhone lo
+ * guardaría como «quimera.db-wal.json», y SQLite ya no encontraría el -wal
+ * junto a la base.
+ */
+export async function compartirArchivoDelRescate(uri: string): Promise<void> {
+  await compartir(uri, TIPO_DE_LOS_ARCHIVOS_DEL_RESCATE);
 }
 
 /** Un archivo elegido para importarlo: lo que mide, en bytes, y cómo leer su texto. */
