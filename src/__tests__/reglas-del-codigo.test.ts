@@ -88,9 +88,21 @@ describe('Las reglas del código', () => {
     expect(incumplen(/VACUUM\s+INTO/i, (ruta) => ruta !== 'datos/rescate.ts')).toEqual([]);
   });
 
+  it('el SQLiteProvider, que abre la base de la app, va solo en BaseConRescate, que enseña la pantalla de rescate si falla', () => {
+    // También importado con otro nombre: se busca el nombre, no la etiqueta.
+    expect(incumplen(/\bSQLiteProvider\b/, (ruta) => ruta !== 'rescate/BaseConRescate.tsx')).toEqual([]);
+  });
+
+  it('la pantalla de rescate comparte con compartirArchivoDelRescate, nunca con compartir()', () => {
+    // Con el tipo de JSON de compartir(), el iPhone guardaría «quimera.db-wal.json». Se busca el
+    // nombre, no la llamada, para notar también compartir pasado como función o importado con otro nombre.
+    expect(codigo.filter(({ ruta }) => ruta.startsWith('rescate/')).length).toBeGreaterThan(0);
+    expect(incumplen(/\bcompartir\b/, (ruta) => ruta.startsWith('rescate/'))).toEqual([]);
+  });
+
   it('el nombre de la base sale solo de NOMBRE_DE_LA_BASE: la prueba en el móvil la cambia ahí', () => {
     expect(incumplen(/quimera(-pruebas)?\.db\b/, (ruta) => ruta !== 'datos/movil.ts')).toEqual([]);
-    // Lo usan solo la raíz, que abre la base, y el rescate, que la lee.
+    // Lo usan solo la raíz, que se lo pasa a BaseConRescate para abrir la base, y el rescate, que la lee.
     const loUsan = ['datos/movil.ts', 'datos/rescate.ts', 'app/_layout.tsx'];
     expect(incumplen(/NOMBRE_DE_LA_BASE/, (ruta) => !loUsan.includes(ruta))).toEqual([]);
   });

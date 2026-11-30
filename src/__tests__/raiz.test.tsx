@@ -9,6 +9,7 @@ import Inicio from '@/app/(pestanas)/index';
 import Raiz from '@/app/_layout';
 import { prepararBaseDelMovil } from '@/datos/movil';
 import type { BaseDePrueba } from '@/pruebas/baseDePrueba';
+import { lanzarFalloDeLaBase } from '@/rescate/BaseConRescate';
 import { abrirBasePreparada } from '@/pruebas/datos';
 
 // La raíz carga las fuentes de los títulos con la pantalla de carga puesta. En
@@ -71,8 +72,13 @@ describe('La raíz de la app', () => {
     mockProveedor.length = 0;
     await renderRouter(RUTAS, { initialUrl: '/' });
     expect(await screen.findByText(LEMA)).toBeOnTheScreen();
-    // Sin directory ni assetSource: el rescate busca la base en la carpeta de siempre de expo-sqlite.
-    expect(mockProveedor.at(-1)).toEqual({ databaseName: 'quimera-pruebas.db', onInit: prepararBaseDelMovil });
+    // Sin directory ni assetSource: el rescate busca la base en la carpeta de siempre de
+    // expo-sqlite. Con onError, un fallo al abrirla o prepararla saca la pantalla de rescate.
+    expect(mockProveedor.at(-1)).toEqual({
+      databaseName: 'quimera-pruebas.db',
+      onInit: prepararBaseDelMovil,
+      onError: lanzarFalloDeLaBase,
+    });
   });
 
   it('si las fuentes no cargan, la app sigue con la letra del sistema y quita la pantalla de carga', async () => {

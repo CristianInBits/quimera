@@ -106,9 +106,10 @@ const rutaDe = (uri: string) => decodeURIComponent(uri.replace(/^file:\/\//, '')
 /**
  * Dónde abre expo-sqlite una base de esa ruta. En Android la lee como una
  * dirección (Uri.parse) y abre lo que queda al descodificarla: si la carpeta
- * de la app lleva en su nombre «%40» o «%2F», como puede pasar en Expo Go, la
- * base acaba en la carpeta con «@» y con una barra. En el iPhone la abre tal
- * cual.
+ * de las bases llevara en su nombre «%40» o «%2F», como las carpetas del
+ * proyecto en Expo Go, la base acabaría en la carpeta con «@» y con una
+ * barra. En Expo Go de Android, con el SDK 58, la carpeta de las bases no las
+ * lleva: está fuera de las del proyecto. En el iPhone la abre tal cual.
  */
 export function rutaDondeAbreLaBase(ruta: string, sistema: string): string {
   if (sistema !== 'android') return ruta;
@@ -129,11 +130,29 @@ function carpetaDeLaBase(): string {
   return carpeta.replace(/\/+$/, '');
 }
 
+/** Un archivo de la base, en la ruta donde lo abre expo-sqlite. */
+const archivoEnLaCarpeta = (nombre: string) =>
+  new File(uriDe(rutaDondeAbreLaBase(`${carpetaDeLaBase()}/${nombre}`, Platform.OS)));
+
 /** Un archivo de la base, en la ruta donde lo abre expo-sqlite, si existe y tiene algo. */
 function archivoDeLaBase(nombre: string): ArchivoDeLaBase | null {
-  const archivo = new File(uriDe(rutaDondeAbreLaBase(`${carpetaDeLaBase()}/${nombre}`, Platform.OS)));
+  const archivo = archivoEnLaCarpeta(nombre);
   const tamano = archivo.exists ? (archivo.size ?? 0) : 0;
   return tamano > 0 ? { uri: archivo.uri, tamano } : null;
+}
+
+/**
+ * Lo que mide un archivo de la base, o 0 si no existe o no se puede medir.
+ * No mira si expo-file-system lo deja leer: en Android, size mide sin ese
+ * permiso, también en Expo Go, donde exists da false con la base delante.
+ */
+function loQueMide(nombre: string): number {
+  try {
+    const tamano: unknown = archivoEnLaCarpeta(nombre).size;
+    return typeof tamano === 'number' && Number.isFinite(tamano) && tamano > 0 ? tamano : 0;
+  } catch {
+    return 0;
+  }
 }
 
 /**
@@ -141,11 +160,11 @@ function archivoDeLaBase(nombre: string): ArchivoDeLaBase | null {
  * datos no se puede hacer: el principal y su -wal, donde el modo WAL de SQLite
  * guarda los cambios que todavía no ha pasado al principal, que pueden ser
  * todos: los pasa cada 1000 páginas o al cerrar la base, que en el móvil casi
- * no se cierra. Cada uno es null si
- * no existe, mide cero o expo-file-system no lo deja leer, como se espera en
- * Expo Go de Android, donde expo-sqlite abre la base fuera de la carpeta del
- * proyecto. Lanza si expo-sqlite no da la carpeta de las bases: la pantalla
- * usa archivosQueSePuedenCompartir, que no lanza.
+ * no se cierra. Cada uno es null si no existe, mide cero o expo-file-system no
+ * lo deja leer, como pasa en Expo Go de Android, donde expo-sqlite abre la
+ * base en una carpeta de Expo Go, fuera de las del proyecto (comprobado con el
+ * SDK 58). Lanza si expo-sqlite no da la carpeta de las bases: la pantalla usa
+ * archivosQueSePuedenCompartir, que no lanza.
  */
 export function archivosDeLaBase(): { principal: ArchivoDeLaBase | null; wal: ArchivoDeLaBase | null } {
   return { principal: archivoDeLaBase(NOMBRE_DE_LA_BASE), wal: archivoDeLaBase(`${NOMBRE_DE_LA_BASE}-wal`) };
@@ -169,13 +188,14 @@ export function archivosQueSePuedenCompartir(): ArchivoDeLaBase[] {
 
 /**
  * Si en el móvil queda menos sitio que lo que miden la base y su -wal: lo que,
- * como mucho, necesita el archivo de los datos. Si no se puede saber, no lo da
- * por lleno: el iPhone da null cuando no puede mirar el sitio libre.
+ * como mucho, necesita el archivo de los datos. Los mide también donde
+ * expo-file-system no deja leerlos, como en Expo Go de Android. Si no se puede
+ * saber, no lo da por lleno: el iPhone da null cuando no puede mirar el sitio
+ * libre.
  */
 export function faltaSitio(): boolean {
   try {
-    const { principal, wal } = archivosDeLaBase();
-    const mide = (principal?.tamano ?? 0) + (wal?.tamano ?? 0);
+    const mide = loQueMide(NOMBRE_DE_LA_BASE) + loQueMide(`${NOMBRE_DE_LA_BASE}-wal`);
     const libre: unknown = Paths.availableDiskSpace;
     return typeof libre === 'number' && Number.isFinite(libre) && libre < mide;
   } catch {
@@ -196,8 +216,8 @@ async function tieneDatos(base: Pick<Base, 'getFirstAsync'>): Promise<boolean> {
 
 /**
  * Si en este móvil hay datos que guardar. Lo mira SQLite, en una conexión
- * nueva que se cierra al acabar, y no expo-file-system, que, como se espera en
- * Expo Go de Android, puede no ver la base. Si no se puede saber, da true: la
+ * nueva que se cierra al acabar, y no expo-file-system, que puede no ver la
+ * base, como pasa en Expo Go de Android. Si no se puede saber, da true: la
  * pantalla ofrece el botón igual, y si falla, lo dice.
  */
 export async function hayDatosQueGuardar(): Promise<boolean> {

@@ -2,7 +2,7 @@
 
 Quimera guarda los datos solo en el móvil: no hay servidor ni cuentas. La copia es un archivo JSON que se hace y se importa en la pantalla «Tus datos». Es la única vía que da Quimera para pasar los datos de un móvil a otro, también entre un iPhone y un Android, y su única protección si se pierde el móvil o se borra la app. En Android, la copia de seguridad de Google puede guardar además los datos de la app por su cuenta, como se explica en «Límites conocidos», pero Quimera no cuenta con ella.
 
-Este documento explica qué lleva una copia, cómo se hace y todo lo que puede pasar al importarla. Las reglas del formato, de la persona y de cómo se juntan los datos, con sus razones, están también en el comentario del principio de `src/datos/copia.ts`; las demás, en los comentarios de las funciones y de la pantalla que se listan en «Dónde está en el código». Si cambia la copia o la importación, este documento cambia con ellas.
+Este documento explica qué lleva una copia, cómo se hace, todo lo que puede pasar al importarla y la pantalla de rescate, que sale si la base no se puede abrir o preparar. Las reglas del formato, de la persona y de cómo se juntan los datos, con sus razones, están también en el comentario del principio de `src/datos/copia.ts`; las demás, en los comentarios de las funciones y de las pantallas que se listan en «Dónde está en el código». Si cambia la copia, la importación o la pantalla de rescate, este documento cambia con ellas.
 
 ## Palabras que se usan aquí
 
@@ -12,6 +12,7 @@ Este documento explica qué lleva una copia, cómo se hace y todo lo que puede p
 - **Transacción:** un grupo de escrituras en la base que entra entero o no entra nada.
 - **El -wal:** `quimera.db-wal`, el archivo donde el modo WAL (write-ahead log) de SQLite guarda los cambios de la base hasta pasarlos al archivo principal. Por eso, sin su -wal, el archivo principal puede no llevar parte de los datos, o ninguno: SQLite solo los pasa al principal cada 1000 páginas de cambios o al cerrar la base, que en el móvil casi no se cierra. SQLite usa además `quimera.db-shm`, un índice del -wal que rehace solo y que no hace falta guardar.
 - **VACUUM INTO:** la orden de SQLite que escribe la base entera en un archivo nuevo, también con lo que todavía está en el -wal, sin cambiar la base.
+- **El archivo de tus datos:** el que guarda la pantalla de rescate cuando la base no se puede abrir o preparar: la base entera en un solo archivo de SQLite, hecho con VACUUM INTO. No es una copia, como se explica en «La pantalla de rescate».
 
 ## Para qué sirve
 
@@ -65,7 +66,7 @@ Se guarda en el ajuste local `local.ultima_copia`, en milisegundos, y no viaja: 
 2. Con «Leyendo la copia» a la vista, Quimera lee el archivo entero y lo comprueba antes de tocar nada:
    - un archivo de más de 50 MB no se lee, porque no es una copia: diez años de entrenos diarios no llegan a la mitad;
    - el texto se saca de los bytes como UTF-8, igual en Android y en el iPhone, y vale también con la marca de orden de bytes delante, como lo guardan algunos editores de texto; lo que no es UTF-8 no falla al leerlo, pero una foto, por ejemplo, deja de ser JSON;
-   - una base de SQLite o su -wal, como los archivos que guardará la pantalla de rescate, se reconocen por su cabecera y no se leen como copia;
+   - una base de SQLite o su -wal, como los archivos que guarda la pantalla de rescate, se reconocen por su cabecera y no se leen como copia;
    - tiene que ser JSON con `"formato": "quimera"`, y una versión del formato más nueva pide actualizar Quimera;
    - cada campo pasa las comprobaciones de la base y algunas más, sin campos desconocidos ni identificadores repetidos; los casos están en «Archivos que no se importan»;
    - después, todavía con «Leyendo la copia», se compara con el móvil: cada disciplina de los entrenos tiene que existir en el móvil, y cada ejercicio de las series, en el móvil o entre los ejercicios propios de la copia.
@@ -146,7 +147,7 @@ Cada caso sale en rojo en la tarjeta, sin tocar nada, con el botón «Importar o
 | No es JSON, es JSON de otra cosa o pasa de 50 MB; también lo que no es texto, como una foto elegida por error, que al sacar su texto como UTF-8 deja de ser JSON, salvo una base de SQLite o su -wal, que tienen su propia fila | «Este archivo no es una copia de Quimera, o está dañado. Prueba con otro.» |
 | Es una copia, pero algo no vale | «La copia está dañada y no se puede importar. Prueba con otra. (detalle)», con dónde está el primer problema |
 | Es de una versión del formato más nueva, o usa una disciplina o un ejercicio que este móvil no conoce y viene de una base o de un catálogo más nuevos | «La copia es de una Quimera más nueva que esta. Actualiza Quimera para importarla.» |
-| Es una base de SQLite o su -wal, como el archivo de tus datos y los archivos de la base tal cual que guardará la pantalla de rescate: se reconocen por su cabecera, «SQLite format 3» o los bytes 37 7f 06 | «Este archivo es el de la pantalla de rescate, no una copia: Quimera no lo puede importar.» |
+| Es una base de SQLite o su -wal, como el archivo de tus datos y los archivos de la base tal cual que guarda la pantalla de rescate: se reconocen por su cabecera, «SQLite format 3» o los bytes 37 7f 06 | «Este archivo es el de la pantalla de rescate, no una copia: Quimera no lo puede importar.» |
 | No se puede leer el archivo, por ejemplo por falta de permiso, o falla otra cosa al leerlo o al compararlo con el móvil, como la lectura de la base del móvil | «No se pudo leer el archivo. Prueba otra vez. (detalle)», con el error en el detalle |
 
 Una copia está dañada si tiene, por ejemplo:
@@ -161,7 +162,7 @@ Una copia está dañada si tiene, por ejemplo:
 
 Hay un caso que las comprobaciones no ven y que solo sale al tocar «Importar»: un bloque o una serie de la copia con el identificador de uno que el móvil ya tiene en otro entreno, que solo da una copia editada a mano. La copia pasa la pregunta y lo que va a cambiar, y al importar la tarjeta dice «No se pudo importar la copia. No ha cambiado nada: prueba otra vez. (detalle)», con el error de SQLite en el detalle; probar otra vez falla igual.
 
-## La pantalla, en detalle
+## «Tus datos», en detalle
 
 - **Si no puede leer el móvil.** Si al abrirse no puede leer lo que hay en el móvil, la pantalla dice «No se pudo leer lo que hay en este móvil. (detalle)», sin las tarjetas.
 - **Cuándo no se puede salir.** Mientras se prepara la copia y sigue abierta la hoja de compartir, o mientras se importa, no se puede salir de la pantalla: la hoja se abriría encima de Inicio, sin preguntar después si se guardó la copia, y lo importado no se vería. Quien lo intenta con el lector de pantalla oye lo que está haciendo: «Preparando la copia» o «Importando». Mientras lee la copia, con la pregunta «¿Esta copia es tuya?» o con lo que va a cambiar a la vista, sí se puede salir, porque todavía no se ha escrito nada. También con la pregunta «¿Has guardado la copia?»: entonces la copia no se apunta como la última, igual que con «No».
@@ -171,6 +172,49 @@ Hay un caso que las comprobaciones no ven y que solo sale al tocar «Importar»:
 - **La lista sigue a la tarjeta.** Al leer una copia, al contestar la pregunta, si el archivo no vale y al acabar de importar, la lista sube hasta la tarjeta «Importar una copia».
 - **Con el lector de pantalla** (TalkBack en Android; en el iPhone, VoiceOver, todavía sin probar), cada estado nuevo de una tarjeta se anuncia. Al volver una tarjeta a su principio, con «No», con «Cancelar» o al cerrar el selector sin elegir, el foco pasa a su botón, «Hacer una copia» o «Importar una copia». El botón «No» se lee «No la he guardado».
 - **En Inicio sin entrenos**, debajo del bocadillo, una pista: «¿Tienes una copia de tus entrenos? Recupérala en Tus datos.».
+
+## La pantalla de rescate
+
+Si al abrir la app la base no se puede abrir o preparar, Quimera enseña la pantalla de rescate en vez de la app. Sin ella, una compilación de producción se cerraría sin ningún mensaje cada vez que se abre, y en desarrollo saldría la pantalla roja de error. Los demás fallos de la app siguen como siempre. La pantalla no escribe nada en la base, y la base no se borra nunca. En desarrollo, como en Expo Go, React Native abriría además su ventana de errores (LogBox) a pantalla completa, encima de la pantalla de rescate: con este fallo no la abre (`LogBox.ignoreLogs` en `BaseConRescate`), para que la pantalla se vea como en la app de verdad. El fallo sale en la terminal del servidor de desarrollo, con el error de la base en su mensaje, porque la terminal solo escribe el mensaje.
+
+**Cómo sale.** El `SQLiteProvider` de la raíz va dentro de `BaseConRescate`, con un `onError` que lanza un error propio, `FalloDeLaBase`, con el de la base dentro, y con un límite de errores (error boundary) de React justo alrededor, que recoge ese error y vuelve a lanzar cualquier otro. Sale con cualquier fallo al abrir la base o al prepararla, como una migración que falla.
+
+**Los cuatro casos**, que se miran en este orden. El caso se calcula una sola vez por fallo, al recibirlo, con el sitio libre de ese momento: el propio archivo de tus datos gasta sitio, y el título y los botones no cambian a mitad del rescate.
+
+| Caso | Cómo se reconoce | Título | Botones |
+|---|---|---|---|
+| La base es de una Quimera más nueva | El error `BaseMasNueva`, por su clase, también dentro de otro error | «Tus datos son de una Quimera más nueva» | «Guardar el archivo de tus datos» |
+| El archivo de la base, dañado | «Error code 11» o «Error code 26», «database disk image is malformed», «malformed database schema», «file is not a database» o «unsupported file format» | «El archivo de tus datos está dañado» | «Guardar el archivo de tus datos» |
+| El móvil sin sitio | «database or disk is full» o «Error code 13», o menos sitio libre que lo que miden la base y su -wal | «El móvil no tiene sitio para abrir tus datos» | «Volver a intentarlo», el principal, y después «Guardar el archivo de tus datos» |
+| Cualquier otro fallo | Lo demás | «Quimera no puede abrir tus datos» | «Guardar el archivo de tus datos», el principal, y después «Volver a intentarlo» |
+
+Debajo del título, un párrafo de frases cortas dice que los entrenos siguen en el móvil, cuál es el remedio (esperar a una versión nueva, actualizar Quimera o liberar espacio y volver a intentarlo) y que no hay que borrar Quimera ni sus datos, porque se podrían perder. Con el archivo dañado, dice que Quimera no lo borra ni lo cambia, y el párrafo del archivo, que con él quizá se puedan recuperar los entrenos.
+
+**El archivo de tus datos.** «Guardar el archivo de tus datos» hace con `VACUUM INTO` un solo archivo de SQLite con todo lo que hay en la base, también lo que todavía está en el -wal, y abre la hoja de compartir del sistema para guardarlo fuera del móvil; mientras, el botón dice «Preparando el archivo». La base no cambia: el archivo se hace por una conexión nueva, que solo lee y se cierra al acabar. El archivo se hace en la caché de la app, en la carpeta `rescate`, con un nombre como `rescate-quimera-2026-11-29-2151.db`, con la fecha y la hora locales, que no empieza por «quimera-», como las copias. Se comparte como `application/octet-stream`, para que el iPhone no le añada «.json» al nombre. Lleva todo lo que hay en las tablas de la base, sin cifrar, también los entrenos borrados y los ajustes locales; no lleva las páginas libres, donde SQLite deja restos de lo que se cambió o se quitó. Por eso, salvo con el móvil sin sitio o sin datos que guardar, un párrafo aconseja guardarlo donde solo lo vea quien lo guarda, como su Drive o su correo, porque lleva todos los entrenos.
+
+**No es una copia.** «Importar una copia» no lo importa: lo reconoce por su cabecera y dice «Este archivo es el de la pantalla de rescate, no una copia: Quimera no lo puede importar.». Tampoco cuenta como la última copia, así que el recordatorio mensual seguirá pidiendo la copia de «Tus datos». Sirve para no perder nada mientras llega el arreglo: en el ordenador, SQLite lo abre como cualquier base.
+
+**Si el archivo no se puede hacer**, por ejemplo con la base dañada o sin sitio, Quimera comparte los archivos de la base tal cual, desde su carpeta y sin copiarlos, porque así no hace falta sitio:
+
+- Con el -wal, son dos: «Quimera no ha podido juntar tus datos en un archivo: van en dos. Guárdalos en el mismo sitio y sin cambiarles el nombre.», con «Guardar el primer archivo». Al cerrarse su hoja, «Falta el segundo archivo: sin él pueden faltar muchos de tus entrenos, incluso todos. Guárdalo donde el primero.», con «Guardar el segundo archivo»: el -wal puede llevar todos los entrenos, porque SQLite solo los pasa al principal de vez en cuando. Al cerrarse la hoja del segundo, vuelve al principio, porque la hoja no dice si se guardaron.
+- Sin -wal, o con el -wal a cero, es uno: «Quimera no ha podido preparar el archivo de tus datos, pero puede guardarlos tal cual: van en un solo archivo.», con «Guardar tus datos tal cual».
+- Si no hay ningún archivo tal cual que compartir, la pantalla dice «No hay sitio para preparar el archivo. Libera espacio y prueba otra vez.» si falta sitio, que se mira con el archivo a medias ya borrado, y si no, «Quimera no ha podido preparar el archivo de tus datos, y en este móvil no puede guardarlos de otra forma. Prueba otra vez más tarde.». Dice lo segundo también si falla la hoja de un archivo tal cual. En los dos casos, «Guardar el archivo de tus datos» sigue ahí, para probar otra vez.
+
+Si el archivo de tus datos se hace, pero no se abre la hoja de compartir, la pantalla dice «Quimera no ha podido abrir la hoja para guardar el archivo. Prueba otra vez.». No ofrece los archivos tal cual, que irían por la misma hoja, ni mira el sitio libre, que el propio archivo ha gastado.
+
+En Expo Go de Android, expo-sqlite abre la base en una carpeta de Expo Go, fuera de las del proyecto, y expo-file-system no deja leerla (comprobado con el SDK 58): allí no hay archivos tal cual que compartir. Esos archivos solo se pueden probar en Android con una compilación propia de Quimera (development build).
+
+**Sin datos que guardar.** Si la base no tiene nada, que es lo que deja un primer arranque que falla antes de guardar ninguna migración, en lugar del botón y del párrafo que aconseja guardar el archivo sale «En este móvil no hay datos de Quimera que guardar.», y el párrafo se queda solo con el remedio: «Si el fallo es de Quimera, una versión nueva lo arreglará.» o, con el móvil sin sitio, «Libera espacio y, después, toca «Volver a intentarlo».». Lo mira SQLite, con `PRAGMA page_count`: con una página, la de la cabecera, o con ninguna, no hay datos. Si SQLite no lo pudo mirar, se dan por buenos los datos, y si después el botón descubre que no hay ninguno, la pantalla cambia igual. Con una base más nueva o dañada, la pantalla no cambia, porque esas bases siempre tienen datos; si alguna no los tuviera, lo diría el botón al tocarlo, y el párrafo seguiría igual.
+
+**Volver a intentarlo.** Monta un `SQLiteProvider` nuevo, porque el de antes se queda con su error, y la pantalla sigue encima, con «Volviendo a intentarlo», hasta que la base se abre o vuelve a fallar. Si abre, sale la app. Si vuelve a fallar, la pantalla empieza de cero con el caso del fallo nuevo, y debajo del título dice «Quimera sigue sin poder abrir tus datos.». Mientras SQLite mira si hay datos que guardar, sigue la pantalla del fallo anterior, con «Volviendo a intentarlo»; al abrir la app, la pantalla tampoco sale hasta saberlo, para que su párrafo no cambie después de salir. La conexión del intento que falló se queda como la deja expo-sqlite.
+
+**Una cosa cada vez.** Mientras se prepara el archivo o está abierta una hoja de compartir, «Volver a intentarlo» está desactivado, y mientras se vuelve a intentar, los botones de guardar también. Como en «Tus datos», los botones no responden durante medio segundo después de cada cambio, porque pueden aparecer donde estaba el que se acaba de pulsar; la primera vez que sale la pantalla responden enseguida.
+
+**Con el lector de pantalla**, el foco pasa al título al aparecer la pantalla, y cada cambio se anuncia, como «Preparando el archivo». Si vuelve a fallar después de «Volver a intentarlo», se anuncia «Quimera sigue sin poder abrir tus datos.» con el título del fallo nuevo, y el foco no va al título, porque el anuncio y el foco a la vez se pisarían. Si abre, como el botón que tenía el foco se va con la pantalla, se anuncia «Quimera ya ha abierto tus datos.». El botón de guardar es siempre el mismo y no pierde el foco cuando cambia lo que dice. La pantalla va fuera de la pila, sin cabecera, y sus márgenes respetan las barras del móvil: al desplazarla, nada pasa por debajo de la barra de estado.
+
+**Al final, el detalle del error.** Bajo «Detalle del error» va el error tal cual, con los que lleva dentro, cada uno en su línea, también el de SQLite. Si guardar ha fallado, va después, tras una línea en blanco, el error de hacer el archivo de tus datos o el de abrir su hoja y, si después falla también la hoja de un archivo tal cual, debajo, tras otra línea en blanco, el de esa hoja. El texto se puede seleccionar para copiarlo. Debajo, «Para que se arregle, manda una captura de esta pantalla a quien te pasó Quimera.».
+
+**La limpieza.** Los archivos de los datos que queden en la caché se borran cada vez que la base se abre bien, en un efecto de un componente que solo se pinta con la base abierta, y no en la preparación de la base: un fallo de la caché ahí sacaría la pantalla de rescate con la base sana. Al hacer uno nuevo se borran los de otros días; los del mismo día se quedan, porque la app con la que se compartió uno puede estar leyéndolo todavía.
 
 ## Límites conocidos
 
@@ -188,9 +232,9 @@ Hay un caso que las comprobaciones no ven y que solo sale al tocar «Importar»:
 
 ## Lo que falta
 
-- **La pantalla de rescate:** si la base no se puede abrir o preparar, la app enseñará qué pasa y dejará guardar «el archivo de tus datos», en vez de cerrarse sin ningún mensaje, como pasaría hoy en una compilación de producción; en desarrollo sale la pantalla roja de error. La base no se borra nunca. Ya está hecho lo que la pantalla necesita de la base, en `src/datos/rescate.ts`: reconocer el caso de cada fallo (una base de una Quimera más nueva, el móvil sin sitio, el archivo de la base dañado o cualquier otro), hacer con `VACUUM INTO` un solo archivo con todo, también lo que todavía está en el -wal, sin cambiar la base, y dar los archivos de la base tal cual para cuando ese archivo no se pueda hacer. Si hay datos que guardar lo mira SQLite, y no expo-file-system: en Expo Go de Android se espera que expo-sqlite abra la base fuera de la carpeta que expo-file-system deja leer; si es así, allí los archivos tal cual solo se podrán probar con una compilación propia de Quimera (development build), y no con Expo Go.
+- **Los archivos tal cual de la pantalla de rescate en un móvil:** en Expo Go de Android no se pueden compartir, como se explica en «La pantalla de rescate». Falta probarlos con una compilación propia de Quimera, con uno y con dos archivos.
 - **El recordatorio mensual:** si hace más de un mes de la última copia y hay entrenos, Inicio lo dirá con un aviso que lleva a «Tus datos». Falta decidir desde cuándo cuenta el mes en un móvil con entrenos que todavía no ha hecho ninguna copia.
-- **Probarlo en un iPhone:** en un móvil, las copias solo se han probado en Android, también con TalkBack. Falta probar en un iPhone la hoja de compartir, el selector de archivos, la lectura del archivo y VoiceOver.
+- **Probarlo en un iPhone:** en un móvil, las copias solo se han probado en Android, también con TalkBack. Falta probar en un iPhone la hoja de compartir, el selector de archivos, la lectura del archivo, la pantalla de rescate y VoiceOver.
 - **«Tus datos» con la letra más grande del iPhone:** con los tamaños de letra de accesibilidad, en los iPhone de 375 puntos de ancho, algunas palabras se parten por dentro, como «Preparando» de «Preparando la copia» desde el 214 %, y más palabras desde el 264 %. Falta una pasada de diseño antes de publicar en el iPhone; en Android, al 200 %, no se parte nada desde Android 14.
 
 ## Dónde está en el código
@@ -203,11 +247,13 @@ Hay un caso que las comprobaciones no ven y que solo sale al tocar «Importar»:
 | Las claves del catálogo y su versión | `src/datos/catalogo.ts` |
 | El nombre de la base y su preparación al abrirla, con el error de la base de una Quimera más nueva | `src/datos/movil.ts` y `src/datos/preparar.ts` |
 | Lo que la pantalla de rescate necesita de la base: el caso de cada fallo, el archivo de tus datos y los archivos tal cual | `src/datos/rescate.ts` |
+| El límite de errores alrededor del `SQLiteProvider`, volver a intentarlo y la limpieza al abrir la base | `src/rescate/BaseConRescate.tsx` |
+| La pantalla de rescate | `src/rescate/PantallaDeRescate.tsx` |
 | Preparar, compartir y elegir los archivos | `src/copias/archivos.ts` |
 | Los textos que dependen de los datos | `src/copias/textos.ts` |
 | La pantalla «Tus datos» | `src/app/tus-datos.tsx` |
 | El botón y la pista de Inicio | `src/app/(pestanas)/index.tsx` |
-| Las pruebas | `src/datos/__tests__/copia.test.ts`, `src/datos/__tests__/sellos.test.ts`, `src/datos/__tests__/rescate.test.ts`, `src/copias/__tests__/`, `src/__tests__/tus-datos.test.tsx` y, para el botón y la pista de Inicio, `src/__tests__/inicio.test.tsx`; para la base de una Quimera más nueva, `src/datos/__tests__/migraciones.test.ts`; para el nombre de la base, `src/datos/__tests__/movil.test.ts` y `src/__tests__/raiz.test.tsx`; y para que nadie borre la base ni use su nombre fuera de `NOMBRE_DE_LA_BASE`, `src/__tests__/reglas-del-codigo.test.ts` |
+| Las pruebas | `src/datos/__tests__/copia.test.ts`, `src/datos/__tests__/sellos.test.ts`, `src/datos/__tests__/rescate.test.ts`, `src/copias/__tests__/`, `src/__tests__/tus-datos.test.tsx` y, para el botón y la pista de Inicio, `src/__tests__/inicio.test.tsx`; para la pantalla de rescate, `src/__tests__/pantalla-de-rescate.test.tsx`, con el `SQLiteProvider` de verdad; para la base de una Quimera más nueva, `src/datos/__tests__/migraciones.test.ts`; para el nombre de la base, `src/datos/__tests__/movil.test.ts` y `src/__tests__/raiz.test.tsx`; y para que nadie borre la base ni use su nombre fuera de `NOMBRE_DE_LA_BASE`, que el `SQLiteProvider`, que abre la base de la app, solo esté en `BaseConRescate` y que la pantalla de rescate no comparta con `compartir()`, `src/__tests__/reglas-del-codigo.test.ts` |
 | Las copias fijadas de la versión 1, que no cambian nunca | `src/datos/__tests__/copia-v1*.json` |
 
 ## Al cambiar el formato
@@ -227,5 +273,7 @@ En Jest, la hoja de compartir y el selector de archivos van simulados, y el lect
 Lo que entra al importar solo se puede borrar, y sus marcas de borrado viajan para siempre en las copias. Por eso, en la base de verdad solo se prueba lo que no cambia nada: hacer la copia, guardarla e importarla otra vez.
 
 Lo demás se prueba en una base aparte. Durante la prueba, y sin hacer commit, `NOMBRE_DE_LA_BASE`, en `src/datos/movil.ts`, pasa de `quimera.db` a `quimera-pruebas.db`; la abren el `SQLiteProvider` de la raíz y `src/datos/rescate.ts`, para la pantalla de rescate. Mientras dura el cambio, `src/datos/__tests__/movil.test.ts` falla, así que `npm test`, que se lanza antes de cada commit, avisa si el cambio se ha quedado puesto. En `quimera-pruebas.db` se restaura la copia de verdad, como en un móvil nuevo, y se importan copias inventadas: una de otra persona, una de otro móvil propio, la misma después de corregir, borrar y añadir entrenos, y archivos que no valen. Al acabar, `NOMBRE_DE_LA_BASE` vuelve a `quimera.db`.
+
+La pantalla de rescate se prueba también en `quimera-pruebas.db` y, para «En este móvil no hay datos de Quimera que guardar.», en otra base vacía, con cambios temporales sin commit que fuerzan cada fallo al preparar la base, al hacer el archivo de tus datos y al abrir su hoja de compartir: el error de cada caso, la base de una Quimera más nueva, sin escribir nada en ella, un fallo que solo pasa la primera vez, para «Volver a intentarlo», el archivo que falla, con sitio y sin él, y el archivo hecho cuya hoja de compartir no se abre. Sin archivos tal cual, como en Expo Go de Android, el fallo del archivo dice que no puede guardarlos de otra forma o, sin sitio, que no hay sitio para prepararlo, y el de la hoja, que no ha podido abrirla. El archivo de tus datos se guarda en Drive y, en el ordenador, se abre con SQLite para ver que trae todos los entrenos, también el último, que puede estar todavía en el -wal. Al acabar, en «Tus datos», «Importar una copia» con ese archivo tiene que decir «Este archivo es el de la pantalla de rescate, no una copia: Quimera no lo puede importar.». Se mira con TalkBack, también al abrir la app después de «Volver a intentarlo», con la letra al 200 %, desplazando la pantalla, y en claro y en oscuro.
 
 Las copias inventadas no están en el repositorio. Se hacen con las funciones de la app sobre una base de prueba de node:sqlite, como `copiaDeOtroMovil` en `src/__tests__/tus-datos.test.tsx`, con ejercicios del catálogo y notas inventadas, sin datos de nadie. Los archivos que no valen salen de ellas: una copia con un campo estropeado, como una fecha que no existe, otra con una versión del formato más nueva y un archivo que no es JSON.

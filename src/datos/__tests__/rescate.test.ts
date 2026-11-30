@@ -67,9 +67,10 @@ jest.mock('expo-sqlite', () => ({
 // el sitio libre puede ser null, como en el iPhone; y en una carpeta sin
 // permiso de lectura, exists da false y list y delete lanzan, como hace el
 // servicio de permisos de Expo Go, pero size da lo que mide, como en Android,
-// que no mira el permiso al medir (en el iPhone daría 0, pero allí no se espera
-// ninguna carpeta sin permiso). Cada delete() se apunta antes de hacerlo: en
-// Windows, un archivo abierto no se deja borrar, y en el móvil sí.
+// que no mira el permiso al medir (comprobado en Expo Go de Android; en el
+// iPhone daría 0, pero allí no se espera ninguna carpeta sin permiso). Cada
+// delete() se apunta antes de hacerlo: en Windows, un archivo abierto no se
+// deja borrar, y en el móvil sí.
 jest.mock('expo-file-system', () => {
   const fs = jest.requireActual<typeof import('node:fs')>('node:fs');
   const ruta = (uri: string) => decodeURIComponent(uri.replace(/^file:\/\//, ''));
@@ -179,7 +180,9 @@ function abrirComoExpo(nombre: string): BaseDePrueba & { closeAsync: () => Promi
 
 beforeEach(() => {
   carpeta = mkdtempSync(join(tmpdir(), 'quimera-rescate-')).replace(/\\/g, '/');
-  // Como en Expo Go, las carpetas de la app llevan en su nombre caracteres que hay que codificar.
+  // Como las carpetas del proyecto en Expo Go, estas llevan en su nombre caracteres que hay que
+  // codificar. En Expo Go de Android, la de las bases no los lleva; aquí sí, para probar que el
+  // rescate busca la base donde la abre expo-sqlite.
   carpetaDeLasBases = `${carpeta}/files/ExperienceData/%40anonymous%2Fquimera con espacio/SQLite`;
   carpetaDeLasBasesEnAndroid = `${carpeta}/files/ExperienceData/@anonymous/quimera con espacio/SQLite`;
   mockMovil.base = carpetaDeLasBases;
@@ -502,6 +505,21 @@ describe('Si falta sitio', () => {
     mockMovil.base = null;
     expect(faltaSitio()).toBe(false);
   });
+
+  it('mide la base y su -wal también donde expo-file-system no deja leerlos, como en Expo Go de Android', async () => {
+    await baseConElUltimoEnElWal(carpetaDeLasBasesEnAndroid);
+    const { principal, wal } = bytesDeLaBase(carpetaDeLasBasesEnAndroid);
+    const mide = principal.length + wal.length;
+    mockMovil.sinPermiso = [`${carpeta}/files/ExperienceData/@anonymous/`];
+    await enAndroid(() => {
+      expect(archivosDeLaBase()).toEqual({ principal: null, wal: null });
+      mockMovil.libre = mide;
+      expect(faltaSitio()).toBe(false);
+      // Con un byte menos que la base y su -wal juntos: también cuenta el -wal.
+      mockMovil.libre = mide - 1;
+      expect(faltaSitio()).toBe(true);
+    });
+  });
 });
 
 describe('Si hay datos que guardar', () => {
@@ -555,7 +573,7 @@ describe('Si hay datos que guardar', () => {
 
   it('en Android, también donde expo-file-system no ve la base', async () => {
     await baseConElUltimoEnElWal(carpetaDeLasBasesEnAndroid);
-    // Como se espera en Expo Go: expo-sqlite abre la base fuera de lo que expo-file-system deja leer.
+    // Como pasa en Expo Go de Android: expo-sqlite abre la base fuera de lo que expo-file-system deja leer.
     mockMovil.sinPermiso = [`${carpeta}/files/ExperienceData/@anonymous/`];
     await enAndroid(async () => {
       expect(archivosDeLaBase()).toEqual({ principal: null, wal: null });

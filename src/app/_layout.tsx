@@ -3,12 +3,12 @@ import { Nunito_900Black } from '@expo-google-fonts/nunito/900Black';
 import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { NOMBRE_DE_LA_BASE, prepararBaseDelMovil } from '@/datos/movil';
+import { BaseConRescate } from '@/rescate/BaseConRescate';
 import { PALETAS } from '@/tema/colores';
 import { NUNITO, titulos } from '@/tema/medidas';
 
@@ -20,9 +20,10 @@ export const unstable_settings = { anchor: '(pestanas)' };
 SplashScreen.preventAutoHideAsync();
 
 // La raíz de toda la app. Carga las fuentes de los títulos y abre la base del
-// móvil, y la prepara, antes de enseñar ninguna pantalla. Debajo van las
-// pestañas, y encima de ellas se abren las pantallas de apuntar y de ver un
-// entreno.
+// móvil, y la prepara, antes de enseñar ninguna pantalla; si la base no se
+// puede abrir o preparar, enseña la pantalla de rescate (src/rescate). Debajo
+// van las pestañas, y encima de ellas se abren las pantallas de apuntar y de
+// ver un entreno.
 export default function Raiz() {
   // Solo los dos pesos que se usan: importar el paquete entero metería en la
   // app los dieciocho.
@@ -54,7 +55,7 @@ export default function Raiz() {
 
   if (!listas) return null;
   return (
-    <SQLiteProvider databaseName={NOMBRE_DE_LA_BASE} onInit={prepararBaseDelMovil}>
+    <BaseConRescate nombre={NOMBRE_DE_LA_BASE} preparar={prepararBaseDelMovil}>
       <ThemeProvider value={tema}>
         <Stack
           screenOptions={{
@@ -72,6 +73,6 @@ export default function Raiz() {
         </Stack>
         <StatusBar style="auto" />
       </ThemeProvider>
-    </SQLiteProvider>
+    </BaseConRescate>
   );
 }
