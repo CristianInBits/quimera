@@ -2,7 +2,7 @@
 
 Quimera guarda los datos solo en el móvil: no hay servidor ni cuentas. La copia es un archivo JSON que se hace y se importa en la pantalla «Tus datos». Es la única vía que da Quimera para pasar los datos de un móvil a otro, también entre un iPhone y un Android, y su única protección si se pierde el móvil o se borra la app. En Android, la copia de seguridad de Google puede guardar además los datos de la app por su cuenta, como se explica en «Límites conocidos», pero Quimera no cuenta con ella.
 
-Este documento explica qué lleva una copia, cómo se hace, todo lo que puede pasar al importarla y la pantalla de rescate, que sale si la base no se puede abrir o preparar. Las reglas del formato, de la persona y de cómo se juntan los datos, con sus razones, están también en el comentario del principio de `src/datos/copia.ts`; las demás, en los comentarios de las funciones y de las pantallas que se listan en «Dónde está en el código». Si cambia la copia, la importación o la pantalla de rescate, este documento cambia con ellas.
+Este documento explica qué lleva una copia, cómo se hace, cuándo la recuerda Inicio, todo lo que puede pasar al importarla y la pantalla de rescate, que sale si la base no se puede abrir o preparar. Las reglas del formato, de la persona y de cómo se juntan los datos, con sus razones, están también en el comentario del principio de `src/datos/copia.ts`; las demás, en los comentarios de las funciones y de las pantallas que se listan en «Dónde está en el código». Si cambia la copia, el recordatorio, la importación o la pantalla de rescate, este documento cambia con ellos.
 
 ## Palabras que se usan aquí
 
@@ -52,13 +52,22 @@ Si algo falla, la tarjeta lo dice y deja probar otra vez:
 
 ### La última copia
 
-Se guarda en el ajuste local `local.ultima_copia`, en milisegundos, y no viaja: cada móvil sabe de sus copias. La usará el recordatorio mensual, que todavía no está hecho. Sus reglas:
+Se guarda en el ajuste local `local.ultima_copia`, en milisegundos, y no viaja: cada móvil sabe de sus copias. La usa también el recordatorio de Inicio, que se explica en «El recordatorio». Sus reglas:
 
 - La apunta «Sí, la he guardado», con la hora en que se hizo la copia. También la apunta importar una copia propia en un móvil sin ningún entreno sin borrar, como se explica en «De quién es la copia». Si ese móvil tenía entrenos borrados que la copia trae vivos, con un sello anterior, en el móvil siguen borrados y la copia cuenta igual como la última, aunque esos entrenos volverían si la copia se restaurara en otro móvil.
 - No retrocede: una copia más antigua que la apuntada no la cambia. La excepción es una apuntada que va por delante del reloj: la siguiente la sustituye, aunque sea anterior.
 - Una copia hecha a una hora posterior a la de este móvil, porque el reloj del móvil que la hizo iba adelantado, cuenta con la hora de este móvil.
 - Si la hora de la copia o la de este móvil es anterior al sello mínimo, que solo da un reloj atrasado, no se apunta nada. Si el reloj está atrasado pero la hora es posterior al sello mínimo, se apunta esa hora atrasada.
 - Una apuntada que va más de un día por delante del reloj, porque se apuntó con el reloj adelantado, no cuenta, y la pantalla dice que no hay ninguna copia. Una que va como mucho un día por delante sigue contando y se dice como de hoy.
+
+### El recordatorio
+
+Inicio recuerda hacer una copia cuando el móvil tiene algún entreno sin borrar y lleva más de 30 días sin copia, contados por días del calendario, como «Última copia: hace 12 días.» en «Tus datos». Lo que cuenta es la última copia, con las reglas de arriba. Si nunca se ha hecho una, cuenta la fecha del entreno sin borrar más antiguo: así, como mucho, un mes de entrenos va sin copia. Un entreno con la fecha por delante de hoy no lo adelanta.
+
+- **Dónde:** una línea debajo del nombre y del botón «Tus datos», encima de «Esta semana», sobre el fondo suave, con el icono de «Tus datos» delante y una flecha detrás. Al tocarla se abre «Tus datos». Para el lector de pantalla es un botón que lee el texto.
+- **Qué dice:** con una copia, «Tu última copia es de hace 34 días. Haz otra en Tus datos para no perder tus entrenos.»; sin ninguna, «Todavía no tienes ninguna copia de tus entrenos. Haz una en Tus datos para no perderlos.».
+- **No se cierra.** Se va cuando deja de cumplirse lo que lo saca: al contestar «Sí, la he guardado» después de hacer una copia, si se borran todos los entrenos o, sin ninguna copia, si ya no queda ningún entreno sin borrar de hace más de 30 días, porque se han borrado o se les ha cambiado la fecha. Importar una copia no lo quita por contar como la última: eso solo pasa con una copia propia importada en un móvil sin entrenos sin borrar, y en ese móvil el recordatorio no sale. Al revés, puede sacarlo: en un móvil recién estrenado, sin datos, esa copia cuenta como la última, con la hora en que se hizo, así que, si trae entrenos sin borrar y tiene más de 30 días, el recordatorio sale nada más volver a Inicio. Tanto ahí como al contestar «Sí, la he guardado», la copia se apunta con las reglas de «La última copia»: por ejemplo, si la hora de la copia o la del móvil es anterior al sello mínimo, que solo da un reloj atrasado, no se apunta nada, y el recordatorio sigue como si esa copia no existiera.
+- **Cuándo se mira:** Inicio lo lee cada vez que se enseña, como al volver de «Tus datos», y lo calcula con el día de hoy, que cambia solo a medianoche. Si no se puede leer, no sale, y la carga de la semana se ve igual.
 
 ## Importar una copia, paso a paso
 
@@ -192,7 +201,7 @@ Debajo del título, un párrafo de frases cortas dice que los entrenos siguen en
 
 **El archivo de tus datos.** «Guardar el archivo de tus datos» hace con `VACUUM INTO` un solo archivo de SQLite con todo lo que hay en la base, también lo que todavía está en el -wal, y abre la hoja de compartir del sistema para guardarlo fuera del móvil; mientras, el botón dice «Preparando el archivo». La base no cambia: el archivo se hace por una conexión nueva, que solo lee y se cierra al acabar. El archivo se hace en la caché de la app, en la carpeta `rescate`, con un nombre como `rescate-quimera-2026-11-29-2151.db`, con la fecha y la hora locales, que no empieza por «quimera-», como las copias. Se comparte como `application/octet-stream`, para que el iPhone no le añada «.json» al nombre. Lleva todo lo que hay en las tablas de la base, sin cifrar, también los entrenos borrados y los ajustes locales; no lleva las páginas libres, donde SQLite deja restos de lo que se cambió o se quitó. Por eso, salvo con el móvil sin sitio o sin datos que guardar, un párrafo aconseja guardarlo donde solo lo vea quien lo guarda, como su Drive o su correo, porque lleva todos los entrenos.
 
-**No es una copia.** «Importar una copia» no lo importa: lo reconoce por su cabecera y dice «Este archivo es el de la pantalla de rescate, no una copia: Quimera no lo puede importar.». Tampoco cuenta como la última copia, así que el recordatorio mensual seguirá pidiendo la copia de «Tus datos». Sirve para no perder nada mientras llega el arreglo: en el ordenador, SQLite lo abre como cualquier base.
+**No es una copia.** «Importar una copia» no lo importa: lo reconoce por su cabecera y dice «Este archivo es el de la pantalla de rescate, no una copia: Quimera no lo puede importar.». Tampoco cuenta como la última copia, ni en «Tus datos» ni para el recordatorio de Inicio, que se explica en «El recordatorio». Sirve para no perder nada mientras llega el arreglo: en el ordenador, SQLite lo abre como cualquier base.
 
 **Si el archivo no se puede hacer**, por ejemplo con la base dañada o sin sitio, Quimera comparte los archivos de la base tal cual, desde su carpeta y sin copiarlos, porque así no hace falta sitio:
 
@@ -233,15 +242,14 @@ En Expo Go de Android, expo-sqlite abre la base en una carpeta de Expo Go, fuera
 ## Lo que falta
 
 - **Los archivos tal cual de la pantalla de rescate en un móvil:** en Expo Go de Android no se pueden compartir, como se explica en «La pantalla de rescate». Falta probarlos con una compilación propia de Quimera, con uno y con dos archivos.
-- **El recordatorio mensual:** si hace más de un mes de la última copia y hay entrenos, Inicio lo dirá con un aviso que lleva a «Tus datos». Falta decidir desde cuándo cuenta el mes en un móvil con entrenos que todavía no ha hecho ninguna copia.
-- **Probarlo en un iPhone:** en un móvil, las copias solo se han probado en Android, también con TalkBack. Falta probar en un iPhone la hoja de compartir, el selector de archivos, la lectura del archivo, la pantalla de rescate y VoiceOver.
-- **«Tus datos» con la letra más grande del iPhone:** con los tamaños de letra de accesibilidad, en los iPhone de 375 puntos de ancho, algunas palabras se parten por dentro, como «Preparando» de «Preparando la copia» desde el 214 %, y más palabras desde el 264 %. Falta una pasada de diseño antes de publicar en el iPhone; en Android, al 200 %, no se parte nada desde Android 14.
+- **Probarlo en un iPhone:** en un móvil, las copias solo se han probado en Android, también con TalkBack. Falta probar en un iPhone la hoja de compartir, el selector de archivos, la lectura del archivo, la pantalla de rescate, el recordatorio y VoiceOver.
+- **«Tus datos» y el recordatorio de Inicio con la letra más grande del iPhone:** con los tamaños de letra de accesibilidad, en los iPhone de 375 puntos de ancho, algunas palabras de «Tus datos» se parten por dentro, como «Preparando» de «Preparando la copia» desde el 214 %, y más palabras desde el 264 %. En el recordatorio, cuyos dos iconos crecen con la letra sin tope, se parten palabras como «perderlos.» al 357 % en todos los iPhone y, al 314 %, en los más estrechos, como los de 375 a 420 puntos de ancho; en el de 375 se parten más, como «Todavía» y «ninguna» al 314 % y «perder» al 357 %. Falta una pasada de diseño antes de publicar en el iPhone; en Android, al 200 %, no se parte nada desde Android 14.
 
 ## Dónde está en el código
 
 | Qué | Dónde |
 |---|---|
-| El formato, crear la copia y su nombre, leerla, compararla con el móvil, importarla, la persona y la última copia | `src/datos/copia.ts` |
+| El formato, crear la copia y su nombre, leerla, compararla con el móvil, importarla, la persona, la última copia y lo que lee el recordatorio | `src/datos/copia.ts` |
 | Los sellos: el mínimo, el máximo y cómo crecen | `src/datos/sellos.ts` |
 | Los ajustes que viajan y los «local.*» | `src/datos/ajustes.ts` |
 | Las claves del catálogo y su versión | `src/datos/catalogo.ts` |
@@ -250,10 +258,10 @@ En Expo Go de Android, expo-sqlite abre la base en una carpeta de Expo Go, fuera
 | El límite de errores alrededor del `SQLiteProvider`, volver a intentarlo y la limpieza al abrir la base | `src/rescate/BaseConRescate.tsx` |
 | La pantalla de rescate | `src/rescate/PantallaDeRescate.tsx` |
 | Preparar, compartir y elegir los archivos | `src/copias/archivos.ts` |
-| Los textos que dependen de los datos | `src/copias/textos.ts` |
+| Los textos que dependen de los datos, y cuándo sale el recordatorio y qué dice | `src/copias/textos.ts` |
 | La pantalla «Tus datos» | `src/app/tus-datos.tsx` |
-| El botón y la pista de Inicio | `src/app/(pestanas)/index.tsx` |
-| Las pruebas | `src/datos/__tests__/copia.test.ts`, `src/datos/__tests__/sellos.test.ts`, `src/datos/__tests__/rescate.test.ts`, `src/copias/__tests__/`, `src/__tests__/tus-datos.test.tsx` y, para el botón y la pista de Inicio, `src/__tests__/inicio.test.tsx`; para la pantalla de rescate, `src/__tests__/pantalla-de-rescate.test.tsx`, con el `SQLiteProvider` de verdad; para la base de una Quimera más nueva, `src/datos/__tests__/migraciones.test.ts`; para el nombre de la base, `src/datos/__tests__/movil.test.ts` y `src/__tests__/raiz.test.tsx`; y para que nadie borre la base ni use su nombre fuera de `NOMBRE_DE_LA_BASE`, que el `SQLiteProvider`, que abre la base de la app, solo esté en `BaseConRescate` y que la pantalla de rescate no comparta con `compartir()`, `src/__tests__/reglas-del-codigo.test.ts` |
+| El botón, la pista y el recordatorio de Inicio | `src/app/(pestanas)/index.tsx` y, la línea del recordatorio, `src/inicio/RecordatorioDeCopia.tsx` |
+| Las pruebas | `src/datos/__tests__/copia.test.ts`, `src/datos/__tests__/sellos.test.ts`, `src/datos/__tests__/rescate.test.ts`, `src/copias/__tests__/`, `src/__tests__/tus-datos.test.tsx` y, para el botón, la pista y el recordatorio de Inicio, `src/__tests__/inicio.test.tsx`; para la pantalla de rescate, `src/__tests__/pantalla-de-rescate.test.tsx`, con el `SQLiteProvider` de verdad; para la base de una Quimera más nueva, `src/datos/__tests__/migraciones.test.ts`; para el nombre de la base, `src/datos/__tests__/movil.test.ts` y `src/__tests__/raiz.test.tsx`; y para que nadie borre la base ni use su nombre fuera de `NOMBRE_DE_LA_BASE`, que el `SQLiteProvider`, que abre la base de la app, solo esté en `BaseConRescate` y que la pantalla de rescate no comparta con `compartir()`, `src/__tests__/reglas-del-codigo.test.ts` |
 | Las copias fijadas de la versión 1, que no cambian nunca | `src/datos/__tests__/copia-v1*.json` |
 
 ## Al cambiar el formato
@@ -275,5 +283,7 @@ Lo que entra al importar solo se puede borrar, y sus marcas de borrado viajan pa
 Lo demás se prueba en una base aparte. Durante la prueba, y sin hacer commit, `NOMBRE_DE_LA_BASE`, en `src/datos/movil.ts`, pasa de `quimera.db` a `quimera-pruebas.db`; la abren el `SQLiteProvider` de la raíz y `src/datos/rescate.ts`, para la pantalla de rescate. Mientras dura el cambio, `src/datos/__tests__/movil.test.ts` falla, así que `npm test`, que se lanza antes de cada commit, avisa si el cambio se ha quedado puesto. En `quimera-pruebas.db` se restaura la copia de verdad, como en un móvil nuevo, y se importan copias inventadas: una de otra persona, una de otro móvil propio, la misma después de corregir, borrar y añadir entrenos, y archivos que no valen. Al acabar, `NOMBRE_DE_LA_BASE` vuelve a `quimera.db`.
 
 La pantalla de rescate se prueba también en `quimera-pruebas.db` y, para «En este móvil no hay datos de Quimera que guardar.», en otra base vacía, con cambios temporales sin commit que fuerzan cada fallo al preparar la base, al hacer el archivo de tus datos y al abrir su hoja de compartir: el error de cada caso, la base de una Quimera más nueva, sin escribir nada en ella, un fallo que solo pasa la primera vez, para «Volver a intentarlo», el archivo que falla, con sitio y sin él, y el archivo hecho cuya hoja de compartir no se abre. Sin archivos tal cual, como en Expo Go de Android, el fallo del archivo dice que no puede guardarlos de otra forma o, sin sitio, que no hay sitio para prepararlo, y el de la hoja, que no ha podido abrirla. El archivo de tus datos se guarda en Drive y, en el ordenador, se abre con SQLite para ver que trae todos los entrenos, también el último, que puede estar todavía en el -wal. Al acabar, en «Tus datos», «Importar una copia» con ese archivo tiene que decir «Este archivo es el de la pantalla de rescate, no una copia: Quimera no lo puede importar.». Se mira con TalkBack, también al abrir la app después de «Volver a intentarlo», con la letra al 200 %, desplazando la pantalla, y en claro y en oscuro.
+
+El recordatorio se prueba en otra base aparte, porque necesita un móvil sin copia y con entrenos de hace más de 30 días: un entreno con esa fecha lo saca, y al hacer la copia y contestar «Sí, la he guardado», se va al volver a Inicio. El texto con la última copia se ve sin esperar un mes, con `DIAS_SIN_COPIA`, en `src/copias/textos.ts`, más corto durante la prueba y sin hacer commit; mientras tanto falla `src/copias/__tests__/textos.test.ts`, que avisa si el cambio se ha quedado puesto, como `movil.test.ts` con el nombre de la base. Se mira con TalkBack, que lo lee entero como un botón y lo abre con dos toques, y con la letra al 200 %, en claro y en oscuro, con el texto partido en líneas entre el icono y la flecha.
 
 Las copias inventadas no están en el repositorio. Se hacen con las funciones de la app sobre una base de prueba de node:sqlite, como `copiaDeOtroMovil` en `src/__tests__/tus-datos.test.tsx`, con ejercicios del catálogo y notas inventadas, sin datos de nadie. Los archivos que no valen salen de ellas: una copia con un campo estropeado, como una fecha que no existe, otra con una versión del formato más nueva y un archivo que no es JSON.

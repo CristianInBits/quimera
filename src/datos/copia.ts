@@ -637,6 +637,23 @@ export async function leerEstadoDeLasCopias(l: Lectura, ahora: number): Promise<
   return { hayEntrenos: hay?.hay === 1, ultimaCopia: await leerUltimaCopia(l, ahora) };
 }
 
+/** Lo que el recordatorio de Inicio necesita saber de las copias de este móvil. */
+export type EstadoDelRecordatorio = {
+  /** La última copia que se sabe guardada fuera, como la da leerUltimaCopia. */
+  ultimaCopia: number | null;
+  /** La fecha del entreno sin borrar más antiguo, o null si no hay ninguno: sin entrenos, no hay nada que copiar. */
+  primerEntreno: string | null;
+};
+
+/** Lo que el recordatorio de Inicio necesita saber de las copias de este móvil, leído de una vez. */
+export async function leerEstadoDelRecordatorio(l: Lectura, ahora: number): Promise<EstadoDelRecordatorio> {
+  const fila = await l.getFirstAsync<{ primero: string | null }>(
+    'SELECT MIN(fecha) AS primero FROM entreno WHERE borrado = 0',
+    {},
+  );
+  return { ultimaCopia: await leerUltimaCopia(l, ahora), primerEntreno: fila?.primero ?? null };
+}
+
 /**
  * Apunta que la copia hecha en ese instante está guardada fuera del móvil. Una
  * copia hecha después de ahora, con otro reloj adelantado, cuenta con la hora

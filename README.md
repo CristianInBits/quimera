@@ -21,7 +21,7 @@ Al arrancar sale un código QR: se escanea con Expo Go en el móvil, conectado a
 
 ## Documentación
 
-- [Las copias de los datos](docs/copias.md): qué lleva una copia, cómo se hace y todo lo que puede pasar al importarla, y la pantalla de rescate, que sale si la base no se puede abrir o preparar.
+- [Las copias de los datos](docs/copias.md): qué lleva una copia, cómo se hace, cuándo la recuerda Inicio y todo lo que puede pasar al importarla, y la pantalla de rescate, que sale si la base no se puede abrir o preparar.
 
 ## Privacidad del repositorio
 

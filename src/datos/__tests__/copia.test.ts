@@ -19,6 +19,7 @@ import {
   importarCopiaEn,
   leerCopia,
   leerEstadoDeLasCopias,
+  leerEstadoDelRecordatorio,
   leerUltimaCopia,
   nombreDeLaCopia,
   resumirImportacion,
@@ -1347,6 +1348,26 @@ describe.each(['real', 'integer'] as const)('La copia de los datos, con los núm
       expect(await estado(T0 + 5000 - 86_400_001)).toEqual({ hayEntrenos: false, ultimaCopia: null });
     });
 
+    it('el estado del recordatorio da la fecha del entreno sin borrar más antiguo y la última copia, como leerUltimaCopia', async () => {
+      const estado = (ahora = T0 + 900_000) => puertaDe(origen).leer((l) => leerEstadoDelRecordatorio(l, ahora));
+      expect(await estado()).toEqual({ ultimaCopia: null, primerEntreno: null });
+      const antiguo = gimnasioConCalentamiento(nuevoId, '2026-10-01');
+      const reciente = gimnasioConCalentamiento(nuevoId, '2026-11-15');
+      // Por su fecha, no por el orden en que se apuntaron.
+      await guardar(origen, reciente, T0);
+      await guardar(origen, antiguo, T0 + 1000);
+      expect(await estado()).toEqual({ ultimaCopia: null, primerEntreno: '2026-10-01' });
+      await apuntar(origen, T0 + 5000);
+      expect(await estado()).toEqual({ ultimaCopia: T0 + 5000, primerEntreno: '2026-10-01' });
+      // Un entreno borrado no cuenta: el más antiguo pasa a ser el siguiente, y sin ninguno no hay nada.
+      await borrar(origen, antiguo.id, T0 + 6000);
+      expect(await estado()).toEqual({ ultimaCopia: T0 + 5000, primerEntreno: '2026-11-15' });
+      await borrar(origen, reciente.id, T0 + 7000);
+      expect(await estado()).toEqual({ ultimaCopia: T0 + 5000, primerEntreno: null });
+      // Una última copia que va más de un día por delante no cuenta, como en leerUltimaCopia.
+      expect(await estado(T0 + 5000 - 86_400_001)).toEqual({ ultimaCopia: null, primerEntreno: null });
+    });
+
     it('una apuntada justo a la hora de ahora no retrocede', async () => {
       await apuntar(origen, T0 + 5000, T0 + 5000);
       await apuntar(origen, T0 + 4000, T0 + 5000);
@@ -1368,6 +1389,12 @@ describe.each(['real', 'integer'] as const)('La copia de los datos, con los núm
       await guardar(origen, hyroxConDescansos(nuevoId), T0);
       await importar(destino, await copiar(origen, T0 + 5000), { esMia: true, ahora: T0 + 9000 });
       expect(await ultima(destino)).toBe(T0 + 5000);
+      // El recordatorio de Inicio la lee igual, con el entreno que trae la copia: si tiene más de
+      // 30 días, sale nada más importarla, como dice «El recordatorio» de docs/copias.md.
+      expect(await puertaDe(destino).leer((l) => leerEstadoDelRecordatorio(l, T0 + 9000))).toEqual({
+        ultimaCopia: T0 + 5000,
+        primerEntreno: '2026-11-12',
+      });
       // También una hecha justo en el primer sello válido.
       const otro = await abrirBasePreparada({ enteros });
       try {

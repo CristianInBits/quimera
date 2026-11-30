@@ -5,14 +5,16 @@ import {
   CopiaNoValida,
   DatoQueNoCabe,
   type Cuenta,
+  type EstadoDelRecordatorio,
   type ResumenDeImportacion,
 } from '@/datos/copia';
 import { diasEntre, fechaDeInstante, fechaEnFrase } from '@/datos/fechas';
 import { cifra } from '@/inicio/comparar';
 
 // Los textos de la pantalla «Tus datos» que dependen de los datos, los que
-// aprobó Cristian el 25 de noviembre de 2026, y el del archivo de la pantalla
-// de rescate, que aprobó el 26. Los fijos van en la pantalla.
+// aprobó Cristian el 25 de noviembre de 2026; el del archivo de la pantalla
+// de rescate, que aprobó el 26; y el recordatorio de Inicio, que aprobó el
+// 30. Los fijos van en la pantalla.
 
 /** «1 entreno», «12 entrenos». */
 const cuantos = (n: number, singular: string, plural: string) => (n === 1 ? `1 ${singular}` : `${cifra(n)} ${plural}`);
@@ -30,6 +32,33 @@ export function textoDeLaUltimaCopia(ultima: number | null, hoy: string): { ante
   const dias = diasEntre(fechaDeInstante(ultima), hoy);
   const cuando = dias <= 0 ? 'hoy' : dias === 1 ? 'ayer' : `hace ${cifra(dias)} días`;
   return { antes: 'Última copia: ', destacado: `${cuando}.` };
+}
+
+/**
+ * Los días que puede ir sin copia un móvil con entrenos antes de que Inicio lo
+ * recuerde, contados por días del calendario.
+ */
+export const DIAS_SIN_COPIA = 30;
+
+/**
+ * El recordatorio de Inicio, o null si no toca. Sale si hay algún entreno sin
+ * borrar y la última copia guardada tiene más de DIAS_SIN_COPIA días; si
+ * nunca se ha hecho una, cuando el entreno más antiguo, por su fecha, tiene
+ * más de DIAS_SIN_COPIA días. Así, como mucho, un mes de entrenos va sin copia.
+ */
+export function textoDelRecordatorio({ ultimaCopia, primerEntreno }: EstadoDelRecordatorio, hoy: string): string | null {
+  if (primerEntreno === null) {
+    return null;
+  }
+  if (ultimaCopia !== null) {
+    const dias = diasEntre(fechaDeInstante(ultimaCopia), hoy);
+    return dias > DIAS_SIN_COPIA
+      ? `Tu última copia es de hace ${cifra(dias)} días. Haz otra en Tus datos para no perder tus entrenos.`
+      : null;
+  }
+  return diasEntre(primerEntreno, hoy) > DIAS_SIN_COPIA
+    ? 'Todavía no tienes ninguna copia de tus entrenos. Haz una en Tus datos para no perderlos.'
+    : null;
 }
 
 /**

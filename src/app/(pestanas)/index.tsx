@@ -8,12 +8,15 @@ import { Boton } from '@/componentes/Boton';
 import { EscenarioDeLaMascota, type ProporcionesDelEscenario } from '@/componentes/EscenarioDeLaMascota';
 import { Tarjeta } from '@/componentes/Tarjeta';
 import { useHoy } from '@/componentes/useHoy';
+import { textoDelRecordatorio } from '@/copias/textos';
 import { leerCargaDeInicio, type CargaDeInicio } from '@/datos/carga';
+import { leerEstadoDelRecordatorio, type EstadoDelRecordatorio } from '@/datos/copia';
 import { lunesDe } from '@/datos/fechas';
 import { usePuerta } from '@/datos/usarBase';
 import { cifra, compararConLaPasada, partirLaComparacion } from '@/inicio/comparar';
 import { FichaDeDisciplina } from '@/inicio/FichaDeDisciplina';
 import { GraficaDeSemanas } from '@/inicio/GraficaDeSemanas';
+import { RecordatorioDeCopia } from '@/inicio/RecordatorioDeCopia';
 import { usePaleta } from '@/tema/colores';
 import { datos, esLetraGrande, espacio, texto, titulos } from '@/tema/medidas';
 
@@ -32,8 +35,10 @@ const PROPORCIONES_DE_BIENVENIDA: ProporcionesDelEscenario = { arriba: 0.08, int
 const BORDES_SEGUROS = Platform.OS === 'ios' ? (['top', 'bottom'] as const) : (['top'] as const);
 
 // La pantalla de inicio: cómo va la semana y, debajo, el botón para apuntar un
-// entreno. Las dos pestañas están montadas a la vez, así que la carga se
-// vuelve a leer cada vez que se enseña, como al volver de guardar un entreno.
+// entreno; arriba, si toca, el recordatorio de hacer una copia. Las dos
+// pestañas están montadas a la vez, así que la carga y el recordatorio se
+// vuelven a leer cada vez que se enseña, como al volver de guardar un entreno
+// o de apuntar una copia en «Tus datos».
 export default function Inicio() {
   const puerta = usePuerta();
   const paleta = usePaleta();
@@ -41,6 +46,29 @@ export default function Inicio() {
   const lunes = lunesDe(hoy);
   const [carga, setCarga] = useState<CargaDeInicio | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [recordatorio, setRecordatorio] = useState<EstadoDelRecordatorio | null>(null);
+
+  // Aparte de la carga: si no se puede leer, el recordatorio no sale, y la carga se ve igual.
+  // Se pide antes que ella, y la puerta atiende las lecturas en orden: al abrir Inicio, el aviso
+  // sale antes que la semana, en vez de empujarla hacia abajo cuando ya se ve.
+  useFocusEffect(
+    useCallback(() => {
+      let vivo = true;
+      puerta
+        .leer((l) => leerEstadoDelRecordatorio(l, Date.now()))
+        .then((leido) => {
+          if (vivo) setRecordatorio(leido);
+        })
+        .catch(() => {
+          if (vivo) setRecordatorio(null);
+        });
+      return () => {
+        vivo = false;
+      };
+    }, [puerta]),
+  );
+  // Con el día de hoy, que cambia a medianoche: el recordatorio sale el día que toca.
+  const avisoDeCopia = recordatorio === null ? null : textoDelRecordatorio(recordatorio, hoy);
 
   useFocusEffect(
     useCallback(() => {
@@ -75,6 +103,9 @@ export default function Inicio() {
           </View>
           <Boton titulo="Tus datos" icono="caja" variante="contorno" alPulsar={() => router.navigate('/tus-datos')} />
         </View>
+        {avisoDeCopia !== null && (
+          <RecordatorioDeCopia texto={avisoDeCopia} alPulsar={() => router.navigate('/tus-datos')} />
+        )}
         <EstaSemana carga={carga} error={error} />
         {/* Empuja el botón abajo, al alcance del pulgar, si la pantalla da para ello. */}
         <View style={estilos.hueco} />

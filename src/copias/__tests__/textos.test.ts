@@ -1,4 +1,5 @@
 import {
+  DIAS_SIN_COPIA,
   filasDelResumen,
   lineaDeLaCopia,
   mensajeAlApuntar,
@@ -6,6 +7,7 @@ import {
   mensajeAlImportar,
   mensajeAlLeer,
   textoDeLaFila,
+  textoDelRecordatorio,
   textoDeLaUltimaCopia,
   textoDeLoImportado,
 } from '@/copias/textos';
@@ -24,6 +26,54 @@ const cuentas = (
 
 /** Un instante en la hora local del móvil. */
 const local = (ano: number, mes: number, dia: number, hora = 12, minuto = 0) => new Date(ano, mes - 1, dia, hora, minuto).getTime();
+
+describe('El recordatorio de Inicio', () => {
+  const hoy = '2026-11-30';
+  const conCopia = (dias: number) =>
+    `Tu última copia es de hace ${cifra(dias)} días. Haz otra en Tus datos para no perder tus entrenos.`;
+  const SIN_COPIA = 'Todavía no tienes ninguna copia de tus entrenos. Haz una en Tus datos para no perderlos.';
+
+  it('el plazo es de 30 días', () => {
+    expect(DIAS_SIN_COPIA).toBe(30);
+  });
+
+  it('con una copia, sale cuando tiene más de 30 días, contados por las fechas locales y no por las horas', () => {
+    const con = (ultimaCopia: number) => textoDelRecordatorio({ ultimaCopia, primerEntreno: '2025-01-01' }, hoy);
+    expect(con(local(2026, 11, 30, 0, 5))).toBeNull();
+    // Por días del calendario: 30 justos todavía no, aunque por horas, con la hora que se atrasó el
+    // 1 de noviembre, ya pasen de 30; 31 sí, aunque a primera hora de hoy, por horas, no lleguen a 31.
+    expect(con(local(2026, 10, 31, 0, 5))).toBeNull();
+    expect(con(local(2026, 10, 30, 23, 55))).toBe(conCopia(31));
+    expect(con(local(2025, 11, 30))).toBe(conCopia(365));
+    expect(con(local(1999, 1, 1))).toBe(conCopia(10_195));
+    // Una que va hasta un día por delante del reloj, que todavía cuenta, no saca el recordatorio.
+    expect(con(local(2026, 12, 1, 9))).toBeNull();
+    // A través del cambio de hora de la zona de las pruebas, America/Los_Angeles, el 1 de noviembre de 2026.
+    expect(textoDelRecordatorio({ ultimaCopia: local(2026, 10, 31, 23, 55), primerEntreno: '2025-01-01' }, '2026-12-01')).toBe(
+      conCopia(31),
+    );
+  });
+
+  it('con una copia, no mira la fecha del entreno más antiguo', () => {
+    expect(textoDelRecordatorio({ ultimaCopia: local(2026, 11, 20), primerEntreno: '2020-01-01' }, hoy)).toBeNull();
+  });
+
+  it('sin ninguna copia, sale cuando el entreno más antiguo tiene más de 30 días, por su fecha', () => {
+    const sin = (primerEntreno: string) => textoDelRecordatorio({ ultimaCopia: null, primerEntreno }, hoy);
+    expect(sin('2026-11-30')).toBeNull();
+    expect(sin('2026-10-31')).toBeNull();
+    expect(sin('2026-10-30')).toBe(SIN_COPIA);
+    expect(sin('2020-01-01')).toBe(SIN_COPIA);
+    // Un entreno con la fecha por delante de hoy no lo saca, tampoco si va más de 30 días por delante.
+    expect(sin('2026-12-25')).toBeNull();
+    expect(sin('2027-01-15')).toBeNull();
+  });
+
+  it('sin entrenos sin borrar no sale nunca, aunque la copia sea vieja', () => {
+    expect(textoDelRecordatorio({ ultimaCopia: local(2020, 1, 1), primerEntreno: null }, hoy)).toBeNull();
+    expect(textoDelRecordatorio({ ultimaCopia: null, primerEntreno: null }, hoy)).toBeNull();
+  });
+});
 
 describe('Los textos de «Tus datos»', () => {
   describe('la última copia guardada', () => {

@@ -1,5 +1,6 @@
-import { act, within } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
+import { act, fireEvent, within } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { StyleSheet, Text } from 'react-native';
 import { renderRouter, screen } from 'expo-router/testing-library';
 
 import Historial from '@/app/(pestanas)/historial';
@@ -7,6 +8,9 @@ import Pestanas from '@/app/(pestanas)/_layout';
 import Inicio from '@/app/(pestanas)/index';
 import Raiz from '@/app/_layout';
 import { puertaDe } from '@/datos/base';
+import * as cargas from '@/datos/carga';
+import * as copias from '@/datos/copia';
+import { apuntarUltimaCopiaEn } from '@/datos/copia';
 import { guardarEntrenoEn, type Entreno } from '@/datos/entrenos';
 import { fechaLocal, sumarDias } from '@/datos/fechas';
 import type { BaseDePrueba } from '@/pruebas/baseDePrueba';
@@ -303,5 +307,178 @@ describe('Inicio', () => {
     expect(screen.getByTestId('bocadillo')).toContainElement(texto);
     expect(rinoceronteSobreSuEscenario()).toBe(true);
     expect(screen.queryByRole('image', { name: /^Carga de las/ })).toBeNull();
+  });
+
+  describe('el recordatorio de las copias', () => {
+    const SIN_COPIA = 'Todavía no tienes ninguna copia de tus entrenos. Haz una en Tus datos para no perderlos.';
+    const conCopia = (dias: number) =>
+      `Tu última copia es de hace ${dias} días. Haz otra en Tus datos para no perder tus entrenos.`;
+    /** Las rutas, con una «Tus datos» de prueba para ver adónde lleva el recordatorio. */
+    const RUTAS_CON_TUS_DATOS = { ...RUTAS, 'tus-datos': () => <Text>Tus datos de prueba</Text> };
+    const hace = (dias: number) => sumarDias(fechaLocal(new Date()), -dias);
+    /** Apunta como la última copia guardada una hecha al mediodía de hace esos días. */
+    const apuntarCopiaDeHace = (dias: number) => {
+      const [ano, mes, dia] = hace(dias).split('-').map(Number);
+      const hecha = new Date(ano, mes - 1, dia, 12).getTime();
+      return puertaDe(mockBase).escribir((tx) => apuntarUltimaCopiaEn(tx, hecha, Date.now()));
+    };
+    const espias: jest.SpyInstance[] = [];
+    afterEach(() => {
+      espias.forEach((espia) => espia.mockRestore());
+      espias.length = 0;
+    });
+
+    it('sin ninguna copia, sale cuando el entreno más antiguo tiene más de 30 días, y lleva a Tus datos', async () => {
+      const nuevoId = generadorDeIds();
+      await guardar(gimnasioConCalentamiento(nuevoId, hace(31)));
+      await guardar(gimnasioConCalentamiento(nuevoId, hace(0)));
+      await renderRouter(RUTAS_CON_TUS_DATOS, { initialUrl: '/' });
+      const aviso = await screen.findByRole('button', { name: SIN_COPIA });
+      expect(screen.getByText(SIN_COPIA)).toBeOnTheScreen();
+      await fireEvent.press(aviso);
+      expect(await screen.findByText('Tus datos de prueba')).toBeOnTheScreen();
+      expect(screen).toHavePathname('/tus-datos');
+    });
+
+    it('sin ninguna copia, con el entreno más antiguo de hace 30 días, todavía no', async () => {
+      await guardar(gimnasioConCalentamiento(generadorDeIds(), hace(30)));
+      await renderRouter(RUTAS, { initialUrl: '/' });
+      expect(await screen.findByText('de carga')).toBeOnTheScreen();
+      await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(screen.queryByTestId('recordatorio-de-copia')).toBeNull();
+    });
+
+    it('con una copia de hace 31 días, sale y dice cuántos', async () => {
+      await guardar(gimnasioConCalentamiento(generadorDeIds(), hace(60)));
+      await apuntarCopiaDeHace(31);
+      await renderRouter(RUTAS, { initialUrl: '/' });
+      expect(await screen.findByRole('button', { name: conCopia(31) })).toBeOnTheScreen();
+    });
+
+    it('con una copia de hace 30 días no sale, aunque el entreno más antiguo sea mucho más viejo', async () => {
+      await guardar(gimnasioConCalentamiento(generadorDeIds(), hace(400)));
+      await apuntarCopiaDeHace(30);
+      await renderRouter(RUTAS, { initialUrl: '/' });
+      expect(await screen.findByText('de carga')).toBeOnTheScreen();
+      await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(screen.queryByTestId('recordatorio-de-copia')).toBeNull();
+    });
+
+    it('abierta a las 23:59:58, con el entreno más antiguo de hace 30 días, a medianoche sale solo', async () => {
+      pararElReloj(new Date(2026, 10, 30, 23, 59, 58));
+      await guardar(gimnasioConCalentamiento(generadorDeIds(), '2026-10-31'));
+      await renderRouter(RUTAS, { initialUrl: '/' });
+      expect(await screen.findByText('de carga')).toBeOnTheScreen();
+      await act(() => jest.advanceTimersByTimeAsync(1000));
+      expect(screen.queryByTestId('recordatorio-de-copia')).toBeNull();
+      await act(() => jest.advanceTimersByTimeAsync(5000));
+      expect(await screen.findByRole('button', { name: SIN_COPIA })).toBeOnTheScreen();
+    });
+
+    it('sin ningún entreno sin borrar no sale, aunque nunca se haya hecho una copia', async () => {
+      await renderRouter(RUTAS, { initialUrl: '/' });
+      expect(await screen.findByText(VACIO)).toBeOnTheScreen();
+      await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(screen.queryByTestId('recordatorio-de-copia')).toBeNull();
+    });
+
+    it('se va al volver a Inicio después de apuntar una copia en Tus datos', async () => {
+      await guardar(gimnasioConCalentamiento(generadorDeIds(), hace(45)));
+      await renderRouter(RUTAS_CON_TUS_DATOS, { initialUrl: '/' });
+      await fireEvent.press(await screen.findByRole('button', { name: SIN_COPIA }));
+      await screen.findByText('Tus datos de prueba');
+      // Lo que hace «Sí, la he guardado» en «Tus datos».
+      const apuntada = apuntarCopiaDeHace(0);
+      await act(() => jest.advanceTimersByTimeAsync(100));
+      await apuntada;
+      await act(() => router.back());
+      expect(await screen.findByText('de carga')).toBeOnTheScreen();
+      await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(screen.queryByTestId('recordatorio-de-copia')).toBeNull();
+    });
+
+    it('si no se puede leer, no sale, y la carga se ve igual', async () => {
+      await guardar(gimnasioConCalentamiento(generadorDeIds(), hace(45)));
+      const espia = jest.spyOn(copias, 'leerEstadoDelRecordatorio').mockRejectedValue(new Error('No se pudo leer.'));
+      espias.push(espia);
+      await renderRouter(RUTAS, { initialUrl: '/' });
+      expect(await screen.findByText('de carga')).toBeOnTheScreen();
+      await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(espia).toHaveBeenCalled();
+      expect(screen.queryByTestId('recordatorio-de-copia')).toBeNull();
+      expect(screen.getByText('de carga')).toBeOnTheScreen();
+    });
+
+    it('si al volver a Inicio ya no se puede leer, se va', async () => {
+      await guardar(gimnasioConCalentamiento(generadorDeIds(), hace(45)));
+      await renderRouter(RUTAS_CON_TUS_DATOS, { initialUrl: '/' });
+      await fireEvent.press(await screen.findByRole('button', { name: SIN_COPIA }));
+      await screen.findByText('Tus datos de prueba');
+      const espia = jest.spyOn(copias, 'leerEstadoDelRecordatorio').mockRejectedValue(new Error('No se pudo leer.'));
+      espias.push(espia);
+      await act(() => router.back());
+      expect(await screen.findByText('de carga')).toBeOnTheScreen();
+      await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(espia).toHaveBeenCalled();
+      expect(screen.queryByTestId('recordatorio-de-copia')).toBeNull();
+    });
+
+    it('va debajo de la cabecera y encima de Esta semana, discreto: sobre el fondo suave, con su icono y la flecha', async () => {
+      await guardar(gimnasioConCalentamiento(generadorDeIds(), hace(45)));
+      await renderRouter(RUTAS, { initialUrl: '/' });
+      const aviso = await screen.findByTestId('recordatorio-de-copia');
+      expect(StyleSheet.flatten(aviso.props.style)).toMatchObject({ backgroundColor: PALETAS.claro.superficieSuave });
+      expect(within(aviso).getByTestId('icono-caja', { includeHiddenElements: true })).toBeOnTheScreen();
+      expect(within(aviso).getByTestId('icono-siguiente', { includeHiddenElements: true })).toBeOnTheScreen();
+      expect(within(aviso).getByText(SIN_COPIA)).toHaveStyle({ color: PALETAS.claro.texto });
+      // En el orden de la pantalla: la cabecera, el recordatorio y Esta semana.
+      const orden = JSON.stringify(screen.toJSON());
+      const cabecera = orden.indexOf('"testID":"cabecera"');
+      const recordatorio = orden.indexOf('"testID":"recordatorio-de-copia"');
+      const semana = orden.indexOf('Esta semana');
+      expect(cabecera).toBeGreaterThanOrEqual(0);
+      expect(recordatorio).toBeGreaterThan(cabecera);
+      expect(semana).toBeGreaterThan(recordatorio);
+      // Fuera de la cabecera, no dentro de ella después de su testID.
+      expect(within(screen.getByTestId('cabecera')).queryByTestId('recordatorio-de-copia')).toBeNull();
+    });
+
+    it('va en fila, con el icono, el texto y la flecha; el texto se parte sin cortarse y los iconos van en el color tenue', async () => {
+      await guardar(gimnasioConCalentamiento(generadorDeIds(), hace(45)));
+      await renderRouter(RUTAS, { initialUrl: '/' });
+      const aviso = await screen.findByTestId('recordatorio-de-copia');
+      // En fila: el icono de «Tus datos» delante, el texto en medio y la flecha detrás.
+      expect(aviso).toHaveStyle({ flexDirection: 'row' });
+      const hijos = aviso.children.map((hijo) => (typeof hijo === 'string' ? hijo : (hijo.props.testID ?? hijo.props.children)));
+      expect(hijos).toEqual(['icono-caja', SIN_COPIA, 'icono-siguiente']);
+      const texto = within(aviso).getByText(SIN_COPIA);
+      expect(texto).toHaveStyle({ flexShrink: 1 });
+      expect(texto.props.numberOfLines).toBeUndefined();
+      const ocultos = { includeHiddenElements: true } as const;
+      expect(within(aviso).getByTestId('icono-caja', ocultos).props.tintColor).toBe(PALETAS.claro.textoTenue);
+      expect(within(aviso).getByTestId('icono-siguiente', ocultos).props.tintColor).toBe(PALETAS.claro.textoTenue);
+    });
+
+    it('al abrir Inicio sale antes que la semana, sin esperar a que se lea la carga', async () => {
+      await guardar(gimnasioConCalentamiento(generadorDeIds(), hace(45)));
+      // La lectura de la carga se queda esperando en la puerta hasta que la prueba la suelta.
+      let soltar = () => {};
+      const suelta = new Promise<void>((resolver) => {
+        soltar = () => resolver();
+      });
+      const deVerdad = cargas.leerCargaDeInicio;
+      espias.push(
+        jest.spyOn(cargas, 'leerCargaDeInicio').mockImplementation(async (l, lunes) => {
+          await suelta;
+          return deVerdad(l, lunes);
+        }),
+      );
+      await renderRouter(RUTAS, { initialUrl: '/' });
+      expect(await screen.findByRole('button', { name: SIN_COPIA })).toBeOnTheScreen();
+      await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(screen.queryByText('Esta semana')).toBeNull();
+      soltar();
+      expect(await screen.findByText('de carga')).toBeOnTheScreen();
+    });
   });
 });
