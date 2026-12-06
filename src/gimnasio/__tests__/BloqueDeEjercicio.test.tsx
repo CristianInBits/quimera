@@ -187,7 +187,7 @@ describe('Un ejercicio en el editor', () => {
     expect(alElegir).toHaveBeenCalledWith(null);
   });
 
-  it('el panel: repetir la anterior con su icono, los campos en fila y Hecha, con la marca detrás, al lado de Quitar esta serie', async () => {
+  it('el panel: repetir la anterior con su icono, los campos en fila y Serie hecha, con la marca detrás, en fila con Quitar esta serie', async () => {
     await render(bloque({ elegida: 's3' }));
     const igual = screen.getByRole('button', { name: 'Igual que la anterior (70 kg × 8)' });
     expect(within(igual).getByTestId('icono-repetir', ocultos)).toBeTruthy();
@@ -200,17 +200,21 @@ describe('Un ejercicio en el editor', () => {
     const campos = within(screen.getByTestId('serie-abierta')).getAllByTestId('campo-con-pasos');
     expect(campos.map((campo) => estilo(campo).flexBasis)).toEqual([anchoEnFila(1), anchoEnFila(1)]);
 
-    // Hecha y Quitar esta serie van en una fila que se parte, con Hecha creciendo desde 140.
+    // Serie hecha y Quitar esta serie van en una fila que se parte si no caben enteros: Serie hecha
+    // crece desde su propio ancho. Con flexShrink, Yoga le daría una base de 0 y la fila no se partiría.
     const acciones = screen.getByTestId('acciones');
     expect(acciones).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap', gap: 8 });
-    expect(screen.getByTestId('hecha')).toHaveStyle({ flexGrow: 1, flexShrink: 1, flexBasis: 140 });
-    expect(within(acciones).getByRole('button', { name: 'Quitar esta serie' })).toBeOnTheScreen();
+    const [caja, quitar] = acciones.children as (typeof acciones)[];
+    expect(caja.props.testID).toBe('hecha');
+    expect(estilo(caja)).toEqual({ flexGrow: 1 });
+    expect(quitar.props.accessibilityLabel).toBe('Quitar esta serie');
 
-    const hecha = screen.getByRole('button', { name: 'Hecha' });
+    // Se ve «Serie hecha», y el lector de pantalla dice lo que hace.
+    const hecha = within(caja).getByRole('button', { name: 'Marcar como serie hecha' });
     expect(estilo(hecha)).toMatchObject({ backgroundColor: PALETAS.claro.primario, minHeight: 52 });
     expect(estilo(hecha).boxShadow).toBeUndefined();
     const marca = within(hecha).getByTestId('icono-hecha', ocultos);
-    const texto = within(hecha).getByText('Hecha');
+    const texto = within(hecha).getByText('Serie hecha');
     expect(hecha.children.indexOf(texto)).toBeGreaterThanOrEqual(0);
     expect(hecha.children.indexOf(marca)).toBeGreaterThan(hecha.children.indexOf(texto));
   });
@@ -249,13 +253,13 @@ describe('Un ejercicio en el editor', () => {
     expect(alFinal('Serie 1: 60 kg × 10, hecha').props.testID).toBe('marca-abierta');
     expect(within(fila('Serie 1: 60 kg × 10, hecha')).queryByTestId('marca-de-hecha')).toBeNull();
 
-    const quitarLaMarca = screen.getByRole('button', { name: `Hecha a las ${horaDeInstante(T0)}: quitar la marca` });
+    const quitarLaMarca = screen.getByRole('button', { name: `Quitar la marca de las ${horaDeInstante(T0)}` });
     expect(estilo(quitarLaMarca)).toMatchObject({ backgroundColor: 'transparent', borderColor: PALETAS.claro.bordeControl });
-    // El texto es largo: el botón ocupa su línea y Quitar esta serie baja a la siguiente.
-    expect(screen.getByTestId('hecha')).toHaveStyle({ flexBasis: '100%' });
+    // El botón ocupa su línea y Quitar esta serie baja a la siguiente.
+    expect(estilo(screen.getByTestId('hecha'))).toEqual({ flexGrow: 1, width: '100%' });
     // Aquí la marca va delante: dice que está hecha antes de decir que se puede quitar.
     const marca = within(quitarLaMarca).getByTestId('icono-hecha', ocultos);
-    const texto = within(quitarLaMarca).getByText(/^Hecha a las/);
+    const texto = within(quitarLaMarca).getByText(`Quitar la marca de las ${horaDeInstante(T0)}`);
     expect(quitarLaMarca.children.indexOf(texto)).toBeGreaterThanOrEqual(0);
     expect(quitarLaMarca.children.indexOf(marca)).toBeLessThan(quitarLaMarca.children.indexOf(texto));
   });
@@ -296,15 +300,15 @@ describe('Un ejercicio en el editor', () => {
     expect(within(enlazar).getByTestId('icono-enlazar', ocultos).props.tintColor).toBe(PALETAS.claro.texto);
   });
 
-  it('con la letra grande, el número y la marca de cada fila crecen con ella, y Hecha ocupa su línea', async () => {
+  it('con la letra grande, el número y la marca de cada fila crecen con ella, y Serie hecha ocupa su línea', async () => {
     mockEscala = Math.fround(1.3);
     await render(bloque({ elegida: 's3' }));
     const hecha = fila('Serie 1: 60 kg × 10, hecha');
     expect(estilo(within(hecha).getByTestId('marca-de-hecha')).width).toBeCloseTo(26 * 1.3, 4);
     expect(estilo(within(hecha).getByText('1')).width).toBeCloseTo(24 * 1.3, 4);
     expect(estilo(alFinal('Serie 4: Sin apuntar')).width).toBeCloseTo(26 * 1.3, 4);
-    // «Hecha» y «Quitar esta serie» pasan a dos filas, como en la maqueta.
-    expect(screen.getByTestId('hecha')).toHaveStyle({ flexBasis: '100%' });
+    // «Serie hecha» y «Quitar esta serie» pasan a dos filas, como en la maqueta.
+    expect(estilo(screen.getByTestId('hecha'))).toEqual({ flexGrow: 1, width: '100%' });
   });
 });
 
@@ -378,6 +382,17 @@ describe('Una superserie en el editor', () => {
     expect(columna).toHaveStyle({ flex: 1 });
     // Y la marca sigue al final de la fila.
     expect(alFinal('Vuelta 2, Remo con mancuerna: 22 kg × 10, hecha').props.testID).toBe('marca-de-hecha');
+  });
+
+  it('en cada ejercicio de la vuelta, el botón se llama Serie hecha y, ya hecha, Quitar la marca con su hora', async () => {
+    await render(superserie({ elegida: 'f2' }));
+    const marcar = screen.getByRole('button', { name: 'Marcar como serie hecha' });
+    expect(within(marcar).getByText('Serie hecha')).toBeOnTheScreen();
+    for (const [elegida, cuando] of [['r1', T0], ['f1', T0 + 60_000]] as const) {
+      await render(superserie({ elegida }));
+      const nombre = `Quitar la marca de las ${horaDeInstante(cuando)}`;
+      expect(within(screen.getByRole('button', { name: nombre })).getByText(nombre)).toBeOnTheScreen();
+    }
   });
 
   it('las vueltas van un poco separadas entre sí', async () => {

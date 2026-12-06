@@ -40,18 +40,18 @@ describe('Un botón', () => {
       <>
         <Boton titulo="Guardar" variante="principal" alPulsar={() => {}} />
         <Boton titulo="Corregir" variante="secundario" alPulsar={() => {}} />
-        <Boton titulo="Hecha" variante="relleno" alPulsar={() => {}} />
+        <Boton titulo="Serie hecha" variante="relleno" alPulsar={() => {}} />
       </>,
     );
     expect(caja('Guardar').boxShadow).toBe(sombraDelBotonPrincipal(PALETAS.claro));
     expect(caja('Corregir').boxShadow).toBeUndefined();
-    expect(caja('Hecha').boxShadow).toBeUndefined();
+    expect(caja('Serie hecha').boxShadow).toBeUndefined();
   });
 
-  it('el relleno es el de Hecha: más bajo que el principal, con su esquina de control, su relleno y un icono de 18', async () => {
-    await render(<Boton titulo="Hecha" icono="hecha" variante="relleno" alPulsar={() => {}} />);
-    expect(caja('Hecha')).toMatchObject({ minHeight: 52, borderRadius: 16, paddingHorizontal: 16, gap: 8 });
-    expect(letra('Hecha')).toMatchObject({ fontSize: 16, fontWeight: '700' });
+  it('el relleno es el de Serie hecha: más bajo que el principal, con su esquina de control, su relleno y un icono de 18', async () => {
+    await render(<Boton titulo="Serie hecha" icono="hecha" variante="relleno" alPulsar={() => {}} />);
+    expect(caja('Serie hecha')).toMatchObject({ minHeight: 52, borderRadius: 16, paddingHorizontal: 16, gap: 8 });
+    expect(letra('Serie hecha')).toMatchObject({ fontSize: 16, fontWeight: '700' });
     expect(ladoDelIcono('hecha')).toBe(18 * Dimensions.get('window').fontScale);
   });
 
@@ -80,11 +80,11 @@ describe('Un botón', () => {
     expect(texto).toBeVisible();
   });
 
-  it('con iconoDetras, el icono va detrás del texto, como la marca de Hecha', async () => {
-    await render(<Boton titulo="Hecha" icono="hecha" iconoDetras variante="relleno" alPulsar={() => {}} />);
-    const boton = screen.getByRole('button', { name: 'Hecha' });
+  it('con iconoDetras, el icono va detrás del texto, como la marca de Serie hecha', async () => {
+    await render(<Boton titulo="Serie hecha" icono="hecha" iconoDetras variante="relleno" alPulsar={() => {}} />);
+    const boton = screen.getByRole('button', { name: 'Serie hecha' });
     const icono = screen.getByTestId('icono-hecha', { includeHiddenElements: true });
-    const texto = screen.getByText('Hecha');
+    const texto = screen.getByText('Serie hecha');
     expect(boton.children.indexOf(texto)).toBeGreaterThanOrEqual(0);
     expect(boton.children.indexOf(icono)).toBeGreaterThan(boton.children.indexOf(texto));
   });

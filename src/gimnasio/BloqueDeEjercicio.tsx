@@ -299,8 +299,8 @@ export function BloqueDeEjercicio({
                           />
                         ))}
                       </View>
-                      {/* Hecha y Quitar van en fila, como en la maqueta, salvo con la letra grande o
-                          con la serie ya hecha, que dice a qué hora: entonces Hecha ocupa su línea. */}
+                      {/* Serie hecha y Quitar esta serie van en fila, como en la maqueta, si caben enteros.
+                          Con la letra grande, o ya hecha, que dice la hora, el primero ocupa su línea. */}
                       <View testID="acciones" style={estilos.acciones}>
                         <View
                           testID="hecha"
@@ -308,14 +308,19 @@ export function BloqueDeEjercicio({
                         >
                           <Boton
                             titulo={
-                              serie.hecha === null ? 'Hecha' : `Hecha a las ${horaDeInstante(serie.hecha)}: quitar la marca`
+                              serie.hecha === null ? 'Serie hecha' : `Quitar la marca de las ${horaDeInstante(serie.hecha)}`
                             }
+                            // El lector de pantalla dice lo que hace: «Serie hecha» le sonaría a que ya lo está.
+                            etiqueta={serie.hecha === null ? 'Marcar como serie hecha' : undefined}
                             icono="hecha"
                             iconoDetras={serie.hecha === null}
                             variante={serie.hecha === null ? 'relleno' : 'secundario'}
                             alPulsar={() => {
                               cambiar((e) => marcarHecha(e, bloque.id, serie.id, serie.hecha === null ? Date.now() : null));
-                              if (serie.hecha !== null) return;
+                              if (serie.hecha !== null) {
+                                AccessibilityInfo.announceForAccessibility('Marca quitada.');
+                                return;
+                              }
                               // En una superserie se sigue con el ejercicio siguiente de la vuelta. El
                               // botón desaparece, así que el lector de pantalla dice adónde se ha ido.
                               const otra = vuelta[c + 1];
@@ -499,13 +504,15 @@ const estilos = StyleSheet.create({
     flexWrap: 'wrap',
     gap: espacio[2],
   },
+  // Sin flexShrink: si en una fila solo un hijo crece y encoge, Yoga le da una base de 0 sin mirar
+  // su ancho, y la fila no se parte aunque no quepa.
   hecha: {
     flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 140,
   },
+  // Con width y no con flexBasis: si una base en tanto por ciento llega con el panel ya abierto,
+  // como al deshacer, Yoga no la calcula y se queda con la de antes.
   lineaEntera: {
-    flexBasis: '100%',
+    width: '100%',
   },
   alPrincipio: {
     alignItems: 'flex-start',

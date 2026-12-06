@@ -10,7 +10,7 @@ import { espacio, radio, toqueMinimo } from '@/tema/medidas';
  * - principal: relleno del color de las acciones. La acción de la pantalla,
  *   como Guardar.
  * - relleno: como el principal, más bajo y sin sombra. Una acción que se
- *   repite dentro de una tarjeta, como Hecha.
+ *   repite dentro de una tarjeta, como Serie hecha.
  * - secundario: con el borde de los controles. Otra acción que importa, como
  *   Añadir ejercicio.
  * - tonal: el fondo suave de las filas. Ajustes que no pesan, como Cambiar el día.
@@ -119,7 +119,7 @@ export function Boton({
   alPulsar: () => void;
   variante?: VarianteDeBoton;
   icono?: NombreDeIcono;
-  /** El icono detrás del texto, como la marca de Hecha, en vez de delante. */
+  /** El icono detrás del texto, como la marca de Serie hecha, en vez de delante. */
   iconoDetras?: boolean;
   /** Otro color para el texto, el icono y el borde, para un botón sobre un fondo que no es el de siempre. */
   color?: string;

@@ -285,11 +285,11 @@ describe('Apuntar un entreno de gimnasio', () => {
   it('con las series marcadas como hechas, la duración se mide sola', async () => {
     const app = await abrirElEditor();
     await apuntarUnPress();
-    await fireEvent.press(screen.getByText('Hecha'));
+    await fireEvent.press(screen.getByText('Serie hecha'));
     await fireEvent.press(screen.getByLabelText('Añadir una serie de Press banca'));
     await fireEvent.press(await screen.findByText('Igual que la anterior (60 kg × 8)'));
     await dejarPasar(20 * 60_000);
-    await fireEvent.press(screen.getByText('Hecha'));
+    await fireEvent.press(screen.getByText('Serie hecha'));
     await fireEvent.press(screen.getByLabelText('8, duro'));
     expect(screen.getByText('20 minutos entre la primera serie hecha y la última. Si fue más, escríbelo.')).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Guardar'));
@@ -297,6 +297,22 @@ describe('Apuntar un entreno de gimnasio', () => {
     await waitFor(() => expect(app.getPathname()).toBe('/'));
     expect(mockBase.mirar('SELECT duracion_ms, esfuerzo FROM entreno')).toEqual([{ duracion_ms: 1_200_000, esfuerzo: 8 }]);
     expect(mockBase.mirar('SELECT COUNT(*) AS n FROM serie')).toEqual([{ n: 2 }]);
+  });
+
+  it('la marca de una serie hecha se quita con su botón: la serie sigue abierta, y el lector de pantalla lo dice', async () => {
+    const anuncio = espiar(jest.spyOn(AccessibilityInfo, 'announceForAccessibility'));
+    await abrirElEditor();
+    await apuntarUnPress();
+    // El simulado viene con las llamadas de las pruebas de antes: solo cuentan las de esta.
+    anuncio.mockClear();
+    await fireEvent.press(screen.getByText('Serie hecha'));
+    expect(anuncio.mock.calls).toEqual([['Serie 1 hecha.']]);
+    await fireEvent.press(screen.getByLabelText('Serie 1: 60 kg × 8, hecha'));
+    anuncio.mockClear();
+    await fireEvent.press(screen.getByText(/^Quitar la marca de las [0-9]{2}:[0-9]{2}$/));
+    expect(screen.getByText('Serie hecha')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Serie 1: 60 kg × 8')).toBeOnTheScreen();
+    expect(anuncio.mock.calls).toEqual([['Marca quitada.']]);
   });
 
   it('quitar un ejercicio se puede deshacer', async () => {
@@ -322,7 +338,7 @@ describe('Apuntar un entreno de gimnasio', () => {
     // Al marcar hecho el press de una vuelta, se abre el remo de la misma vuelta.
     await fireEvent.press(screen.getByLabelText('Añadir una vuelta a la superserie de Press banca y Remo con barra'));
     await fireEvent.press(await screen.findByText('Igual que la anterior (60 kg × 8)'));
-    await fireEvent.press(screen.getByText('Hecha'));
+    await fireEvent.press(screen.getByText('Serie hecha'));
     // El botón desaparece: el lector de pantalla dice adónde se ha ido.
     expect(anuncio).toHaveBeenCalledWith('Hecha. Ahora, Remo con barra, vuelta 2.');
     await fireEvent.press(await screen.findByText('Igual que la anterior (50 kg × 10)'));
