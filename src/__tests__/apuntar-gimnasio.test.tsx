@@ -1,6 +1,7 @@
+import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { renderRouter, screen, testRouter } from 'expo-router/testing-library';
-import { AccessibilityInfo, Alert, Dimensions, Platform, ScrollView, StyleSheet, useColorScheme } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Dimensions, Platform, ScrollView, StyleSheet, useColorScheme } from 'react-native';
 
 import Historial from '@/app/(pestanas)/historial';
 import Pestanas from '@/app/(pestanas)/_layout';
@@ -12,6 +13,7 @@ import { SEGUNDOS_PARA_DESHACER } from '@/componentes/AvisoDeshacer';
 import { p, puertaDe } from '@/datos/base';
 import * as entrenos from '@/datos/entrenos';
 import { guardarEntrenoEn } from '@/datos/entrenos';
+import { fechaLocal } from '@/datos/fechas';
 import type { BaseDePrueba } from '@/pruebas/baseDePrueba';
 import { T0, abrirBasePreparada, generadorDeIds, gimnasioConCalentamiento } from '@/pruebas/datos';
 import { PALETAS } from '@/tema/colores';
@@ -116,6 +118,39 @@ async function apuntarUnPress() {
   await anadir(null, 'Press banca');
   await fireEvent.changeText(await screen.findByLabelText('Peso (kg)'), '60');
   await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '8');
+}
+
+/** El momento de ahora hace unos días, o dentro de unos días con un número negativo; con una hora, a esa hora en punto. */
+function hace(dias: number, hora?: [number, number]): Date {
+  const cuando = new Date();
+  cuando.setDate(cuando.getDate() - dias);
+  if (hora !== undefined) cuando.setHours(...hora, 0, 0);
+  return cuando;
+}
+
+/** Deja pasar el tiempo hasta las 12:34 de mañana, sin volver a abrir nada: lejos de medianoche, y con un minuto de margen. */
+async function hastaMananaAMediodia() {
+  await dejarPasar(hace(-1, [12, 34]).getTime() - Date.now());
+}
+
+/** La app vuelve a primer plano, como al desbloquear el móvil: se lo dice a todo lo que escucha a AppState, que en Jest está simulado. */
+const volverALaApp = () => act(async () => jest.mocked(AppState.addEventListener).mock.calls.forEach(([, oyente]) => oyente('active')));
+
+/** Toca «Cambiar el día» o «Cambiar la hora» y elige en el diálogo de Android, que aquí contesta enseguida. */
+async function elegirEnElDialogo(boton: 'Cambiar el día' | 'Cambiar la hora', elegido: Date) {
+  const android = jest.replaceProperty(Platform, 'OS', 'android');
+  const dialogo = jest
+    .spyOn(DateTimePickerAndroid, 'open')
+    .mockImplementation(({ onValueChange }) =>
+      onValueChange?.({ nativeEvent: { timestamp: elegido.getTime(), utcOffset: 0 } }, elegido),
+    );
+  try {
+    await fireEvent.press(screen.getByText(boton));
+    expect(dialogo).toHaveBeenCalledTimes(1);
+  } finally {
+    dialogo.mockRestore();
+    android.restore();
+  }
 }
 
 describe('Apuntar un entreno de gimnasio', () => {
@@ -258,6 +293,97 @@ describe('Apuntar un entreno de gimnasio', () => {
     expect(screen.getByText(/No se pudo guardar el entreno/)).toBeOnTheScreen();
     expect(enElBorrador()).toMatchObject({ esfuerzo: 7, minutos: '45' });
     expect(guardados()).toBe(0);
+  });
+
+  it('el día y la hora elegidos antes de apuntar nada se quedan, y el entreno se guarda con ellos', async () => {
+    const app = await abrirElEditor();
+    const ayer = fechaLocal(hace(1));
+    await elegirEnElDialogo('Cambiar el día', hace(1));
+    await elegirEnElDialogo('Cambiar la hora', hace(0, [7, 30]));
+    expect(screen.getByText('Ayer, 07:30')).toBeOnTheScreen();
+    await apuntarUnPress();
+    expect(screen.getByText('Ayer, 07:30')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('7, duro'));
+    await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '45');
+    await fireEvent.press(screen.getByText('Guardar'));
+    await waitFor(() => expect(app.getPathname()).toBe('/'));
+    expect(mockBase.mirar('SELECT fecha, hora FROM entreno')).toEqual([{ fecha: ayer, hora: '07:30' }]);
+  });
+
+  it('con elegir solo el día basta, también al empezar por la carrera en cinta, y al volver sigue ahí', async () => {
+    await abrirElEditor();
+    await elegirEnElDialogo('Cambiar el día', hace(1));
+    await fireEvent.press(screen.getByLabelText('Añadir una carrera en cinta, como el calentamiento'));
+    expect(screen.getByText(/^Ayer, [0-9]{2}:[0-9]{2}$/)).toBeOnTheScreen();
+    await dejarPasar();
+    await testRouter.back('/apuntar');
+    await fireEvent.press(await screen.findByLabelText('Gimnasio, tienes uno a medias'));
+    expect(await screen.findByText(/^Ayer, [0-9]{2}:[0-9]{2}$/)).toBeOnTheScreen();
+  });
+
+  it('la hora elegida antes de apuntar nada se queda, sin cambiar el día', async () => {
+    await abrirElEditor();
+    await elegirEnElDialogo('Cambiar la hora', hace(0, [7, 30]));
+    await anadir(null, 'Press banca');
+    expect(screen.getByText('Hoy, 07:30')).toBeOnTheScreen();
+  });
+
+  it('el día elegido sigue al volver al entreno a medias, quitar lo único que había y apuntar otra cosa', async () => {
+    await abrirElEditor();
+    await elegirEnElDialogo('Cambiar el día', hace(1));
+    await apuntarUnPress();
+    await dejarPasar();
+    await testRouter.back('/apuntar');
+    await fireEvent.press(await screen.findByLabelText('Gimnasio, tienes uno a medias'));
+    await screen.findByText('60 kg × 8');
+    await fireEvent.press(screen.getByLabelText('Quitar Press banca'));
+    await anadir('Core', 'Plancha');
+    expect(screen.getByText(/^Ayer, [0-9]{2}:[0-9]{2}$/)).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['un ejercicio', () => anadir(null, 'Press banca')],
+    ['la carrera en cinta', () => fireEvent.press(screen.getByLabelText('Añadir una carrera en cinta, como el calentamiento'))],
+  ])('un editor que se quedó vacío desde ayer empieza hoy y ahora al añadir %s', async (_que, anadirAlgo) => {
+    await abrirElEditor();
+    await hastaMananaAMediodia();
+    expect(screen.getByText(/^Ayer, /)).toBeOnTheScreen();
+    await anadirAlgo();
+    expect(screen.getByText('Hoy, 12:34')).toBeOnTheScreen();
+  });
+
+  it('al volver a la app, un editor que se quedó vacío desde ayer se pone al día, y elegir la hora deja el día de hoy', async () => {
+    await abrirElEditor();
+    await hastaMananaAMediodia();
+    expect(screen.getByText(/^Ayer, /)).toBeOnTheScreen();
+    await volverALaApp();
+    expect(screen.getByText('Hoy, 12:34')).toBeOnTheScreen();
+    // Y cada vez que se vuelve, también en el mismo día.
+    await dejarPasar(60 * 60_000);
+    await volverALaApp();
+    expect(screen.getByText('Hoy, 13:34')).toBeOnTheScreen();
+    await elegirEnElDialogo('Cambiar la hora', hace(0, [7, 30]));
+    await anadir(null, 'Press banca');
+    expect(screen.getByText('Hoy, 07:30')).toBeOnTheScreen();
+    // Verlo no es apuntar nada: sin ejercicios no habría borrador, y con uno es el de hoy.
+    await dejarPasar();
+    expect(enElBorrador()).toMatchObject({ fecha: fechaLocal(new Date()), hora: '07:30' });
+  });
+
+  it('al volver a la app no cambia lo elegido ni un entreno con algo apuntado', async () => {
+    await abrirElEditor();
+    await elegirEnElDialogo('Cambiar el día', hace(1));
+    await elegirEnElDialogo('Cambiar la hora', hace(0, [7, 30]));
+    await volverALaApp();
+    expect(screen.getByText('Ayer, 07:30')).toBeOnTheScreen();
+    // Y uno sin nada elegido, pero con un ejercicio: el de la víspera sigue siendo de la víspera.
+    await testRouter.back('/apuntar');
+    await fireEvent.press(await screen.findByLabelText('Gimnasio'));
+    await screen.findByText('Añadir ejercicio');
+    await anadir(null, 'Press banca');
+    await hastaMananaAMediodia();
+    await volverALaApp();
+    expect(screen.getByText(/^Ayer, /)).toBeOnTheScreen();
   });
 
   it('una plancha se apunta en segundos, sin peso ni repeticiones', async () => {

@@ -8,6 +8,8 @@ import {
   cambiarEntreno,
   cambiarSerie,
   carrerasFueraDeLoMedido,
+  elegirDia,
+  elegirHora,
   empezarAhoraSiVacio,
   enlazar,
   entrenoNuevo,
@@ -291,6 +293,7 @@ describe('El editor de gimnasio', () => {
       selloLeido: null,
       fecha: '2026-11-14',
       hora: '19:05',
+      fechaElegida: false,
       bloques: [
         {
           tipo: 'ejercicios',
@@ -741,9 +744,9 @@ describe('El editor de gimnasio', () => {
 
     it('no deja una fecha futura ni anterior al año 2000', () => {
       const bien = con('press-banca', [{ repeticiones: '8' }]);
-      expect(avisos(cambiarEntreno(bien, { fecha: '2026-11-16' }))).toEqual(['La fecha es de un día que todavía no ha llegado.']);
-      expect(avisos(cambiarEntreno(bien, { fecha: '1999-12-31' }))).toEqual(['La fecha es anterior al año 2000.']);
-      expect(avisos(cambiarEntreno(bien, { fecha: HOY }))).toEqual([]);
+      expect(avisos({ ...bien, fecha: '2026-11-16' })).toEqual(['La fecha es de un día que todavía no ha llegado.']);
+      expect(avisos({ ...bien, fecha: '1999-12-31' })).toEqual(['La fecha es anterior al año 2000.']);
+      expect(avisos({ ...bien, fecha: HOY })).toEqual([]);
     });
 
     it('numera las series como la pantalla, contando las vacías, y dice cuál si un ejercicio se repite', () => {
@@ -807,6 +810,32 @@ describe('El editor de gimnasio', () => {
       expect(empezarAhoraSiVacio(e, manana)).toMatchObject({ fecha: '2026-11-16', hora: '09:05' });
       const lleno = conEjercicio(e, 'press-banca').e;
       expect(empezarAhoraSiVacio(lleno, manana)).toEqual(lleno);
+    });
+
+    it('el día o la hora que elige la persona ya no cambian solos', () => {
+      const manana = new Date(2026, 10, 16, 9, 5);
+      // Elegir uno cambia solo ese, también si ya hay algo apuntado, y se recuerda.
+      for (const antes of [e, conEjercicio(e, 'press-banca').e]) {
+        expect(elegirDia(antes, '2026-11-14')).toEqual({ ...antes, fecha: '2026-11-14', fechaElegida: true });
+        expect(elegirHora(antes, '07:30')).toEqual({ ...antes, hora: '07:30', fechaElegida: true });
+      }
+      // También si es el que ya estaba puesto.
+      for (const elegido of [elegirDia(e, '2026-11-14'), elegirDia(e, '2026-11-15'), elegirHora(e, '07:30'), elegirHora(e, '18:30')]) {
+        expect(empezarAhoraSiVacio(elegido, manana)).toEqual(elegido);
+      }
+    });
+
+    it('el borrador recuerda que el día se eligió, y uno de antes se lee como no elegido', () => {
+      const con = conEjercicio(elegirDia(e, '2026-11-14'), 'press-banca');
+      const leido = leerBorrador(JSON.parse(JSON.stringify(con.e)));
+      expect(leido).toEqual(con.e);
+      // Al quitar lo único que había, sigue siendo el día elegido.
+      const vacio = quitarBloque(leido as EntrenoEnEdicion, con.bloque);
+      expect(empezarAhoraSiVacio(vacio, new Date(2026, 10, 16, 9, 5))).toEqual(vacio);
+      const { fechaElegida, ...deAntes } = con.e;
+      expect(fechaElegida).toBe(true);
+      expect(leerBorrador(deAntes)).toEqual({ ...con.e, fechaElegida: false });
+      expect(leerBorrador({ ...con.e, fechaElegida: 'sí' })).toBeNull();
     });
   });
 });

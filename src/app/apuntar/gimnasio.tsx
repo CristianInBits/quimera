@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'rea
 import {
   AccessibilityInfo,
   Alert,
+  AppState,
   Dimensions,
   Platform,
   ScrollView,
@@ -38,6 +39,8 @@ import {
   carrerasFueraDeLoMedido,
   claveDeCorreccion,
   comoEntrenoNuevo,
+  elegirDia,
+  elegirHora,
   empezarAhoraSiVacio,
   entrenoNuevo,
   leerBorrador,
@@ -209,6 +212,15 @@ export default function ApuntarGimnasio() {
   useEffect(() => {
     if (errores.length > 0) AccessibilityInfo.announceForAccessibility(errores[0]);
   }, [errores]);
+
+  // Al volver a la app, un editor que se quedó vacío de otro rato enseña el día y la hora de
+  // ahora: si no, al elegir uno de los dos, el otro se quedaría en el de cuando se abrió.
+  useEffect(() => {
+    const suscripcion = AppState.addEventListener('change', (estado) => {
+      if (estado === 'active') setEntreno((e) => (e === null ? e : empezarAhoraSiVacio(e, new Date())));
+    });
+    return () => suscripcion.remove();
+  }, []);
 
   const cambiar = useCallback((cambio: Cambio) => {
     tocado.current = true;
@@ -387,7 +399,8 @@ export default function ApuntarGimnasio() {
               fecha={entreno.fecha}
               hora={entreno.hora}
               hoy={hoy}
-              alCambiar={(fecha, hora) => cambiar((e) => cambiarEntreno(e, { fecha, hora }))}
+              alElegirDia={(fecha) => cambiar((e) => elegirDia(e, fecha))}
+              alElegirHora={(hora) => cambiar((e) => elegirHora(e, hora))}
             />
 
             {entreno.bloques.length > 0 && (

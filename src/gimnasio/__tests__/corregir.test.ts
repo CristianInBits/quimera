@@ -90,6 +90,7 @@ describe('Corregir un entreno guardado', () => {
       selloLeido: sello,
       fecha: '2026-11-12',
       hora: '18:30',
+      fechaElegida: true,
       minutos: '50',
       duracionLeida: { minutos: '50', ms: 3_000_000 },
       esfuerzo: 8,

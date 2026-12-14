@@ -14,18 +14,20 @@ const PRIMER_DIA = '2000-01-01';
 /**
  * El día y la hora en que empezó el entreno. Salen los de ahora, y se cambian
  * con el selector del sistema: el diálogo de Android, o el del iPhone debajo.
- * Solo deja elegir días entre el año 2000 y hoy, que es lo que admite la base.
+ * Solo deja elegir días desde el año 2000, el primero que admite la base, hasta hoy.
  */
 export function CampoDeFecha({
   fecha,
   hora,
   hoy,
-  alCambiar,
+  alElegirDia,
+  alElegirHora,
 }: {
   fecha: string;
   hora: string | null;
   hoy: string;
-  alCambiar: (fecha: string, hora: string | null) => void;
+  alElegirDia: (fecha: string) => void;
+  alElegirHora: (hora: string) => void;
 }) {
   const paleta = usePaleta();
   const [enIos, setEnIos] = useState<'date' | 'time' | null>(null);
@@ -36,11 +38,8 @@ export function CampoDeFecha({
   }
 
   const elegir = (modo: 'date' | 'time', elegido: Date) => {
-    if (modo === 'date') {
-      alCambiar(fechaLocal(elegido), hora);
-    } else {
-      alCambiar(fecha, horaLocal(elegido));
-    }
+    if (modo === 'date') alElegirDia(fechaLocal(elegido));
+    else alElegirHora(horaLocal(elegido));
   };
 
   const abrir = (modo: 'date' | 'time') => {

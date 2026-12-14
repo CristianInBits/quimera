@@ -68,6 +68,11 @@ export type EntrenoEnEdicion = {
   selloLeido: number | null;
   fecha: string;
   hora: string | null;
+  /**
+   * Si la persona ha elegido el día o la hora, o son los de un entreno guardado.
+   * Entonces no cambian solos; si no, los de un entreno vacío se ponen al día (empezarAhoraSiVacio).
+   */
+  fechaElegida: boolean;
   bloques: BloqueEnEdicion[];
   /** Los minutos tecleados, o '' si no se han tecleado. */
   minutos: string;
@@ -146,6 +151,7 @@ export function entrenoNuevo(nuevoId: () => string, ahora: Date): EntrenoEnEdici
     selloLeido: null,
     fecha: fechaLocal(ahora),
     hora: horaLocal(ahora),
+    fechaElegida: false,
     bloques: [],
     minutos: '',
     duracionLeida: null,
@@ -160,10 +166,21 @@ const serieVacia = (id: string): SerieEnEdicion => ({ id, repeticiones: '', peso
 /**
  * Si todavía no se ha apuntado nada, el entreno empieza ahora: un editor que
  * se abrió ayer y se quedó vacío no apunta el entreno de hoy con la fecha de
- * ayer.
+ * ayer. La pantalla la llama al volver a la app y al añadir el primer ejercicio
+ * o la primera carrera. El día o la hora que ha elegido la persona no se tocan.
  */
 export function empezarAhoraSiVacio(e: EntrenoEnEdicion, ahora: Date): EntrenoEnEdicion {
-  return tieneAlgo(e) ? e : { ...e, fecha: fechaLocal(ahora), hora: horaLocal(ahora) };
+  return tieneAlgo(e) || e.fechaElegida ? e : { ...e, fecha: fechaLocal(ahora), hora: horaLocal(ahora) };
+}
+
+/** La persona elige el día: desde entonces, ni el día ni la hora cambian solos. */
+export function elegirDia(e: EntrenoEnEdicion, fecha: string): EntrenoEnEdicion {
+  return { ...e, fecha, fechaElegida: true };
+}
+
+/** La persona elige la hora: desde entonces, ni el día ni la hora cambian solos. */
+export function elegirHora(e: EntrenoEnEdicion, hora: string): EntrenoEnEdicion {
+  return { ...e, hora, fechaElegida: true };
 }
 
 /** Añade un ejercicio al final, con una serie vacía para empezar a apuntar. */
@@ -440,9 +457,10 @@ export function pasoDeCarrera(
   });
 }
 
+/** Cambia la duración, el esfuerzo o las notas. El día y la hora se cambian con elegirDia y elegirHora. */
 export function cambiarEntreno(
   e: EntrenoEnEdicion,
-  cambios: Partial<Pick<EntrenoEnEdicion, 'fecha' | 'hora' | 'minutos' | 'esfuerzo' | 'notas'>>,
+  cambios: Partial<Pick<EntrenoEnEdicion, 'minutos' | 'esfuerzo' | 'notas'>>,
 ): EntrenoEnEdicion {
   return { ...e, ...cambios };
 }
@@ -848,7 +866,9 @@ export function leerBorrador(valor: unknown): EntrenoEnEdicion | null {
   if (!(b.hora === null || (esTexto(b.hora) && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(b.hora)))) return null;
   if (!esTexto(b.minutos) || !esTexto(b.notas) || !esNumeroONulo(b.esfuerzo)) return null;
   if (!Array.isArray(b.bloques)) return null;
-  // Los borradores de antes de corregir no llevan ni la duración ni la huella leídas.
+  // Los borradores de antes no dicen si la fecha se eligió.
+  if (b.fechaElegida !== undefined && typeof b.fechaElegida !== 'boolean') return null;
+  // Los de antes de corregir no llevan ni la duración ni la huella leídas.
   let duracionLeida: EntrenoEnEdicion['duracionLeida'] = null;
   if (b.duracionLeida !== undefined && b.duracionLeida !== null) {
     const d = b.duracionLeida;
@@ -869,6 +889,7 @@ export function leerBorrador(valor: unknown): EntrenoEnEdicion | null {
     selloLeido: b.selloLeido,
     fecha: b.fecha,
     hora: b.hora,
+    fechaElegida: b.fechaElegida ?? false,
     bloques,
     minutos: b.minutos,
     duracionLeida,
@@ -954,6 +975,7 @@ export function paraCorregir(guardado: EntrenoGuardado, nuevoId: () => string): 
     selloLeido: guardado.modificado,
     fecha: guardado.fecha,
     hora: guardado.hora,
+    fechaElegida: true,
     bloques,
     minutos,
     duracionLeida: { minutos, ms: guardado.duracionMs },
