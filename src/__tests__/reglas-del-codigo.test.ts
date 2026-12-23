@@ -107,6 +107,11 @@ describe('Las reglas del código', () => {
     expect(incumplen(/NOMBRE_DE_LA_BASE/, (ruta) => !loUsan.includes(ruta))).toEqual([]);
   });
 
+  it('todo campo de texto lleva los colores del cursor: Android no los cambia al pasar de claro a oscuro', () => {
+    expect(codigo.filter(({ texto }) => /<TextInput\b/.test(texto)).length).toBeGreaterThan(0);
+    expect(incumplen(/<TextInput\b(?!\s+\{\.\.\.(coloresDelCursor\(|cursor\}))/)).toEqual([]);
+  });
+
   it('el azar sale de getRandomValues: getRandomBytes usa Math.random en desarrollo', () => {
     expect(incumplen(/getRandomBytes/)).toEqual([]);
   });

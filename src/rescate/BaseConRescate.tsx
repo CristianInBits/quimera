@@ -89,8 +89,9 @@ class LimiteDeLaBase extends Component<{ alFallar: (error: unknown) => void; chi
 
 /**
  * Lo que se hace cada vez que la base se abre: borrar de la caché los archivos
- * de los datos, que llevan todo sin cifrar, y quitar la pantalla de rescate si
- * estaba. Va en un efecto de un componente que el SQLiteProvider solo pinta con
+ * de los datos, que llevan todo sin cifrar, quitar la pantalla de rescate si
+ * estaba y avisar de que ya hay algo que ver, para que la raíz quite la de
+ * carga. Va en un efecto de un componente que el SQLiteProvider solo pinta con
  * la base abierta, y no en su onInit: un fallo de la caché ahí sacaría la
  * pantalla de rescate con la base sana.
  */
@@ -112,11 +113,18 @@ function AlAbrirLaBase({ alAbrir }: { alAbrir: () => void }): null {
 export function BaseConRescate({
   nombre,
   preparar,
+  alEnsenar,
   children,
 }: {
   nombre: string;
   /** El onInit del SQLiteProvider: tiene que ser siempre la misma función. */
   preparar: (db: SQLiteDatabase) => Promise<void>;
+  /**
+   * Cada vez que ya hay algo que ver: lo de dentro, con la base abierta, o la
+   * pantalla de rescate. Hasta entonces no se pinta nada. Tiene que ser siempre
+   * la misma función.
+   */
+  alEnsenar: () => void;
   children: ReactNode;
 }) {
   // Cuántas veces se ha vuelto a intentar. Es la key del límite, para que cada intento tenga su
@@ -128,7 +136,11 @@ export function BaseConRescate({
   const alAbrir = useCallback(() => {
     setFallo(null);
     setReintentando(false);
-  }, []);
+    alEnsenar();
+  }, [alEnsenar]);
+  useEffect(() => {
+    if (fallo !== null) alEnsenar();
+  }, [fallo, alEnsenar]);
 
   // Cuando la base se abre después de volver a intentarlo, la pantalla de rescate se quita, y con
   // ella el botón que tenía el foco: el lector de pantalla oye que ya está, en vez de nada.

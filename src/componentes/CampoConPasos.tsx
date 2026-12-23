@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { Icono } from '@/componentes/Icono';
-import { usePaleta } from '@/tema/colores';
+import { coloresDelCursor, usePaleta } from '@/tema/colores';
 import { datos, esLetraGrande, espacio, radio, texto, toqueMinimo } from '@/tema/medidas';
 
 /** El tamaño de la letra del número, cuando cabe. */
@@ -171,6 +171,7 @@ export function CampoConPasos({
       <View testID="controles" style={estilos.controles}>
         <Paso sentido={-1} etiqueta={`Bajar ${etiquetaAccesible}`} alPulsar={() => alDarUnPaso(-1)} />
         <TextInput
+          {...coloresDelCursor(paleta, Platform.OS === 'android' ? 'android' : 'ios')}
           ref={entrada}
           accessibilityLabel={etiquetaAccesible}
           value={valor}

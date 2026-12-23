@@ -2,6 +2,7 @@ import { NOMBRE_DE_DISCIPLINA, type Disciplina } from '@/datos/entrenos';
 import {
   PALETAS,
   coloresDeLaBarra,
+  coloresDelCursor,
   sombraDeEntreno,
   sombraDeTarjeta,
   sombraDeTarjetaQueSeAbre,
@@ -32,6 +33,15 @@ function luminancia(hex: string): number {
 function contraste(a: string, b: string): number {
   const [clara, oscura] = [luminancia(a), luminancia(b)].sort((x, y) => y - x);
   return (clara + 0.05) / (oscura + 0.05);
+}
+
+/** El color que se ve al pintar uno con transparencia, #rrggbbaa, encima de otro. */
+function encima(color: string, fondo: string): string {
+  const canales = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const alfa = parseInt(color.slice(7, 9), 16) / 255;
+  const debajo = canales(fondo);
+  const mezcla = canales(color).map((c, i) => Math.round(c * alfa + debajo[i] * (1 - alfa)));
+  return `#${mezcla.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }
 
 // Cómo ve los colores quien no distingue bien el rojo (protanopía) o el verde
@@ -202,6 +212,25 @@ describe.each(['claro', 'oscuro'] as const)('Los colores en modo %s', (modo) => 
         expect(distancia(a, b, 'deuteranopia')).toBeGreaterThanOrEqual(8);
       }
     }
+  });
+
+  it('en un campo de texto, el cursor se ve, y lo elegido se distingue y se lee', () => {
+    const enAndroid = coloresDelCursor(paleta, 'android');
+    expect(contraste(enAndroid.cursorColor, paleta.campo)).toBeGreaterThanOrEqual(3);
+    expect(enAndroid.selectionHandleColor).toBe(enAndroid.cursorColor);
+    const elegido = encima(enAndroid.selectionColor, paleta.campo);
+    expect(contraste(elegido, paleta.campo)).toBeGreaterThanOrEqual(1.5);
+    expect(contraste(paleta.texto, elegido)).toBeGreaterThanOrEqual(4.5);
+    // El iPhone pinta el cursor con el color de la selección: va sin transparencia.
+    expect(coloresDelCursor(paleta, 'ios').selectionColor).toBe(paleta.primario);
+  });
+
+  it('el acento de Android se parece al color de las acciones, se lee en los diálogos y se ve en la esfera de su reloj', () => {
+    expect(distancia(paleta.acentoDeAndroid, paleta.primario)).toBeLessThan(8);
+    expect(contraste(paleta.acentoDeAndroid, paleta.superficie)).toBeGreaterThanOrEqual(4.5);
+    // Los grises con los que Android pinta la esfera, en Widget.Material.Light.TimePicker y Widget.Material.TimePicker.
+    const esfera = modo === 'claro' ? '#eeeeee' : '#555555';
+    expect(contraste(paleta.acentoDeAndroid, esfera)).toBeGreaterThanOrEqual(3);
   });
 
   it('en la barra de pestañas de Android se ve cuál está elegida: su píldora va en el color de las acciones, y las demás, en el tenue', () => {

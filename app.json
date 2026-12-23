@@ -17,21 +17,44 @@
     "android": {
       "package": "com.cristianinbits.quimera",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#cf8d60",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
+      [
+        "./plugins/colores-de-android",
+        {
+          "claro": {
+            "acentoDeAndroid": "#5d3827",
+            "superficie": "#ffffff",
+            "fondo": "#f8f7f5"
+          },
+          "oscuro": {
+            "acentoDeAndroid": "#d99c73",
+            "superficie": "#151923",
+            "fondo": "#0b0d13"
+          }
+        }
+      ],
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#f8f7f5",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 180,
+          "dark": {
+            "backgroundColor": "#0b0d13",
+            "image": "./assets/images/splash-icon-dark.png"
+          }
         }
       ],
       "expo-sqlite",
@@ -43,6 +66,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "3ab58a14-66f3-4dc1-880f-2371a2600380"
+      }
     }
   }
 }

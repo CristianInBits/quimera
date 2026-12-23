@@ -16,7 +16,7 @@ import { guardarEntrenoEn } from '@/datos/entrenos';
 import { fechaLocal } from '@/datos/fechas';
 import type { BaseDePrueba } from '@/pruebas/baseDePrueba';
 import { T0, abrirBasePreparada, generadorDeIds, gimnasioConCalentamiento } from '@/pruebas/datos';
-import { PALETAS } from '@/tema/colores';
+import { PALETAS, coloresDelCursor } from '@/tema/colores';
 
 // La pantalla de verdad sobre la base de prueba: la base que daría
 // expo-sqlite es la de node:sqlite, y los identificadores salen del generador
@@ -914,6 +914,29 @@ describe('Apuntar un entreno de gimnasio', () => {
       expect(StyleSheet.flatten(screen.getByText(/^Escríbela, o marca las series/).props.style)).toMatchObject({
         color: paleta.textoTenue,
       });
+    },
+  );
+
+  it.each(['android', 'ios'] as const)(
+    'en %s, el cursor y lo elegido de cada campo van en los colores del modo, también al pasar a oscuro con el entreno abierto',
+    async (sistema) => {
+      const plataforma = jest.replaceProperty(Platform, 'OS', sistema);
+      try {
+        await abrirElEditor();
+        await apuntarUnPress();
+        const vanEn = (modo: keyof typeof PALETAS) => {
+          for (const campo of ['Peso (kg)', 'Repeticiones', 'Duración en minutos', 'Notas']) {
+            expect(screen.getByLabelText(campo).props).toMatchObject(coloresDelCursor(PALETAS[modo], sistema));
+          }
+        };
+        vanEn('claro');
+        // useColorScheme está simulado y no avisa del cambio: al escribir, se vuelve a pintar.
+        jest.mocked(useColorScheme).mockReturnValue('dark');
+        await fireEvent.changeText(screen.getByLabelText('Peso (kg)'), '62,5');
+        vanEn('oscuro');
+      } finally {
+        plataforma.restore();
+      }
     },
   );
 

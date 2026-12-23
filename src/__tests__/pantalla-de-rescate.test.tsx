@@ -1,5 +1,6 @@
 import { act, fireEvent, within } from '@testing-library/react-native';
 import { renderRouter, screen } from 'expo-router/testing-library';
+import * as SplashScreen from 'expo-splash-screen';
 import { AccessibilityInfo, StyleSheet } from 'react-native';
 
 import Historial from '@/app/(pestanas)/historial';
@@ -97,6 +98,10 @@ jest.mock('@/copias/archivos', () => ({
 jest.mock('react-native/Libraries/LogBox/LogBox', () => ({
   __esModule: true,
   default: { ignoreLogs: jest.fn(), ignoreAllLogs: jest.fn(), install: jest.fn(), uninstall: jest.fn() },
+}));
+jest.mock('expo-splash-screen', () => ({
+  preventAutoHideAsync: jest.fn(() => Promise.resolve(true)),
+  hideAsync: jest.fn(() => Promise.resolve()),
 }));
 let mockMargenes = { top: 0, left: 0, right: 0, bottom: 0 };
 jest.mock('react-native-safe-area-context', () => ({
@@ -252,6 +257,7 @@ describe('La pantalla de rescate', () => {
     jest.mocked(borrarArchivosDeLosDatos).mockReset();
     jest.mocked(compartirArchivoDelRescate).mockReset().mockResolvedValue(undefined);
     jest.mocked(compartir).mockReset();
+    jest.mocked(SplashScreen.hideAsync).mockReset().mockResolvedValue(undefined);
     // React avisa por console.error de cada error que recoge un límite de errores: el del
     // fallo de la base se calla, y cualquier otro hace fallar la prueba.
     erroresInesperados.length = 0;
@@ -309,6 +315,44 @@ describe('La pantalla de rescate', () => {
       expect(screen.queryByText(LEMA)).toBeNull();
       await act(async () => hayDatos.resolver(false));
       expect(await screen.findByText(PARRAFO_SIN_DATOS)).toBeOnTheScreen();
+    });
+
+    it('la pantalla de carga se queda hasta que la base está abierta y preparada, con Inicio ya pintado', async () => {
+      const abierta = aplazada();
+      const preparada = aplazada();
+      mockNativo.abrir.mockReturnValueOnce(abierta.promesa);
+      jest.mocked(prepararBaseDelMovil).mockReturnValueOnce(preparada.promesa);
+      const conInicio: boolean[] = [];
+      jest.mocked(SplashScreen.hideAsync).mockImplementation(async () => {
+        conInicio.push(screen.queryByText(LEMA) !== null);
+      });
+      await renderRouter(RUTAS, { initialUrl: '/' });
+      await dejarPasar();
+      expect(prepararBaseDelMovil).not.toHaveBeenCalled();
+      await act(async () => abierta.resolver());
+      await dejarPasar();
+      expect(prepararBaseDelMovil).toHaveBeenCalledTimes(1);
+      expect(conInicio).toEqual([]);
+      await act(async () => preparada.resolver());
+      await dejarPasar();
+      expect(conInicio).toEqual([true]);
+    });
+
+    it('la pantalla de carga se queda también hasta que sale la de rescate', async () => {
+      const hayDatos = aplazada<boolean>();
+      jest.mocked(hayDatosQueGuardar).mockReturnValueOnce(hayDatos.promesa);
+      jest.mocked(prepararBaseDelMovil).mockRejectedValueOnce(OTRO);
+      const conElRescate: boolean[] = [];
+      jest.mocked(SplashScreen.hideAsync).mockImplementation(async () => {
+        conElRescate.push(screen.queryByTestId('pantalla-de-rescate') !== null);
+      });
+      await renderRouter(RUTAS, { initialUrl: '/' });
+      await dejarPasar();
+      expect(hayDatosQueGuardar).toHaveBeenCalledTimes(1);
+      expect(conElRescate).toEqual([]);
+      await act(async () => hayDatos.resolver(true));
+      await dejarPasar();
+      expect(conElRescate).toEqual([true]);
     });
 
     it('si la base no se puede abrir, antes de prepararla, también', async () => {

@@ -53,7 +53,7 @@ import {
   type EntrenoEnEdicion,
 } from '@/gimnasio/editor';
 import { SelectorDeEjercicio } from '@/gimnasio/SelectorDeEjercicio';
-import { usePaleta } from '@/tema/colores';
+import { coloresDelCursor, usePaleta } from '@/tema/colores';
 import { datos, espacio, radio, texto, titulos } from '@/tema/medidas';
 
 type Cambio = (e: EntrenoEnEdicion) => EntrenoEnEdicion;
@@ -84,6 +84,7 @@ export default function ApuntarGimnasio() {
   const clave = corregir === undefined ? CLAVE_DEL_BORRADOR : claveDeCorreccion(corregir);
   const puerta = usePuerta();
   const paleta = usePaleta();
+  const cursor = coloresDelCursor(paleta, Platform.OS === 'android' ? 'android' : 'ios');
   const hoy = useHoy();
   // Lo que tapan las barras del sistema: la pantalla llega hasta abajo, por
   // detrás de la barra de navegación de Android y de la raya del iPhone.
@@ -464,6 +465,7 @@ export default function ApuntarGimnasio() {
               <Text style={[estilos.titulo, { color: paleta.texto }]}>Duración</Text>
               <View style={estilos.minutos}>
                 <TextInput
+                  {...cursor}
                   accessibilityLabel="Duración en minutos"
                   value={entreno.minutos}
                   placeholder={medidaValida ? String(medidos + corridosFuera) : ''}
@@ -506,6 +508,7 @@ export default function ApuntarGimnasio() {
           <View style={estilos.seccion}>
             <Text style={[estilos.titulo, { color: paleta.texto }]}>Notas</Text>
             <TextInput
+              {...cursor}
               accessibilityLabel="Notas"
               value={entreno.notas}
               onChangeText={(notas) => cambiar((e) => cambiarEntreno(e, { notas }))}

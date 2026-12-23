@@ -51,6 +51,14 @@ export type Paleta = {
   sobrePrimario: string;
   /** El fondo suave de lo elegido, como la serie que se está apuntando. */
   tintePrimario: string;
+  /**
+   * El acento de lo que Android pinta por su cuenta en la app compilada, como
+   * el calendario, el reloj y los botones de sus diálogos: lo pone en su tema
+   * plugins/colores-de-android.js. Es el primario; en oscuro, algo más claro,
+   * porque la aguja del reloj va sobre un gris de Android, #555555, y con el
+   * primario no llegaría a 3:1.
+   */
+  acentoDeAndroid: string;
   error: string;
   /** El fondo de la insignia SUPERSERIE, escrita en el color del texto. */
   insignia: string;
@@ -89,6 +97,7 @@ export const PALETAS: Record<'claro' | 'oscuro', Paleta> = {
     primario: '#5d3827',
     sobrePrimario: '#ffffff',
     tintePrimario: '#f3eee9',
+    acentoDeAndroid: '#5d3827',
     error: '#b3261e',
     insignia: '#efedea',
     sobreMarca: '#ffffff',
@@ -119,6 +128,7 @@ export const PALETAS: Record<'claro' | 'oscuro', Paleta> = {
     primario: '#cf8d60',
     sobrePrimario: '#1d120c',
     tintePrimario: '#231d1a',
+    acentoDeAndroid: '#d99c73',
     error: '#ffb4ab',
     insignia: '#232838',
     sobreMarca: '#12141a',
@@ -178,6 +188,23 @@ export function sombraDelBotonPrincipal(paleta: Paleta): string {
 /** La paleta del modo que tiene el móvil ahora. */
 export function usePaleta(): Paleta {
   return PALETAS[useColorScheme() === 'dark' ? 'oscuro' : 'claro'];
+}
+
+/**
+ * El cursor y la selección de un campo de texto, en el color de las acciones.
+ * Todo TextInput los lleva: sin ellos, Android los coge de su tema la primera
+ * vez que se toca el campo y ya no los cambia, y al pasar el móvil a oscuro
+ * con la app abierta el cursor seguiría en café, que sobre el campo oscuro
+ * casi no se ve.
+ */
+export function coloresDelCursor(paleta: Paleta, sistema: 'android' | 'ios') {
+  return {
+    cursorColor: paleta.primario,
+    selectionHandleColor: paleta.primario,
+    // Android pinta este color tal cual detrás del texto: va al 40 % (66). El
+    // iPhone lo aclara él, y lo usa también para el cursor: va entero.
+    selectionColor: sistema === 'android' ? `${paleta.primario}66` : paleta.primario,
+  };
 }
 
 export type ColoresDeLaBarra = {
