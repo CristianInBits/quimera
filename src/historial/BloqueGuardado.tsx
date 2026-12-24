@@ -1,27 +1,34 @@
+import { Fragment } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { Icono } from '@/componentes/Icono';
 import { Tarjeta } from '@/componentes/Tarjeta';
 import type { Ejercicio } from '@/datos/ejercicios';
-import type { Bloque } from '@/datos/entrenos';
+import { descansoMedido, type Bloque, type Serie } from '@/datos/entrenos';
 import { metrosATexto } from '@/datos/unidades';
 import { notasDelBloque } from '@/gimnasio/editor';
 import { usePaleta } from '@/tema/colores';
 import { datos, esLetraGrande, espacio, texto, titulos } from '@/tema/medidas';
 
-import { resumenDeSerieGuardada, textoDelDescansoGuardado, textoDelTiempoGuardado } from './textos';
+import { fraseDeLoDescansado, resumenDeSerieGuardada, textoDelDescansoGuardado, textoDelTiempoGuardado } from './textos';
 
 /** El icono de los descansos, centrado con la primera línea de su texto, que va en líneas de 20. */
 const ICONO_DE_LOS_DESCANSOS = 18;
 const LINEA_DE_LOS_DESCANSOS = 20;
+/** El icono de lo que se descansó detrás de una serie, al lado de un texto de 15. */
+const ICONO_DE_LO_DESCANSADO = 16;
 
 /**
  * Un bloque de un entreno guardado, para leerlo, en su tarjeta: una carrera
  * con su distancia y su tiempo, o un ejercicio con sus series, una por línea,
  * y lo que conviene saber de él, como «Peso por mancuerna». En una superserie,
- * cada vuelta lleva una línea por ejercicio. Abajo, tras una raya, sus
- * descansos, si se apuntaron. Con la letra grande, en una superserie, el
- * nombre de cada ejercicio va encima de lo que se hizo, entero.
+ * cada vuelta lleva una línea por ejercicio. Lo que se descansó de verdad
+ * detrás de una serie va al final de su fila y, en una superserie, donde ese
+ * sitio es de lo que se hizo, debajo. Abajo, tras una raya, los descansos
+ * escritos, si los hay: «Previsto:» si alguna serie lleva el suyo de verdad, y
+ * si no, «Descansos:». Con la letra grande, lo de cada fila va en columna: el
+ * nombre del ejercicio de una superserie, entero, lo que se hizo y lo que se
+ * descansó.
  */
 export function BloqueGuardado({
   bloque,
@@ -35,8 +42,8 @@ export function BloqueGuardado({
   // El número de cada serie crece con la letra del sistema, como el texto de al lado.
   const { fontScale } = useWindowDimensions();
   const grande = esLetraGrande(fontScale);
-  const descansoDespues =
-    bloque.descansoMs === null ? null : `${textoDelDescansoGuardado(bloque.descansoMs)} antes del siguiente`;
+  const antesDelSiguiente = (ms: number | null) =>
+    ms === null ? null : `${textoDelDescansoGuardado(ms)} antes del siguiente`;
 
   const pieDeDescansos = (frase: string) => (
     <View testID="descansos" style={[estilos.descansos, { borderTopColor: paleta.bordeSuave }]}>
@@ -49,6 +56,7 @@ export function BloqueGuardado({
 
   if (bloque.metrosCorridos !== null && bloque.series.length === 0) {
     const tiempo = bloque.tiempoMs === null ? '' : ` en ${textoDelTiempoGuardado(bloque.tiempoMs)}`;
+    const descanso = antesDelSiguiente(bloque.descansoMs);
     return (
       <Tarjeta testID="bloque" style={estilos.bloque}>
         {/* En el gimnasio, la carrera es la de la cinta. */}
@@ -58,7 +66,7 @@ export function BloqueGuardado({
         <Text style={[datos, estilos.carrera, { color: paleta.texto }]}>
           {metrosATexto(bloque.metrosCorridos)} km{tiempo}
         </Text>
-        {descansoDespues !== null && pieDeDescansos(`Descanso: ${descansoDespues}`)}
+        {descanso !== null && pieDeDescansos(`Descanso: ${descanso}`)}
       </Tarjeta>
     );
   }
@@ -77,12 +85,14 @@ export function BloqueGuardado({
   );
   const rondas = [...new Set(ordenadas.map((serie) => serie.ronda))];
   const ultimaRonda = rondas[rondas.length - 1];
+  /** Lo que se descansó de verdad detrás de una serie, o null. Detrás de la última, lo lleva el bloque. */
+  const descansadoTras = (serie: Serie) => descansoMedido(serie === ordenadas[ordenadas.length - 1] ? bloque : serie);
+  const hayDeVerdad = ordenadas.some((serie) => descansadoTras(serie) !== null);
+  // Con una sola vuelta no hay nada entre series, aunque esté escrito.
   const finDeVuelta = ordenadas.find((serie, i) => serie.ronda < ultimaRonda && ordenadas[i + 1]?.ronda !== serie.ronda);
-  const descansoEntre =
-    finDeVuelta === undefined || finDeVuelta.descansoMs === null
-      ? null
-      : `${textoDelDescansoGuardado(finDeVuelta.descansoMs)} entre ${superserie ? 'vueltas' : 'series'}`;
-  const descansos = [descansoEntre, descansoDespues].filter((parte) => parte !== null);
+  const entreMs = finDeVuelta?.descansoEscritoMs ?? null;
+  const entre = entreMs === null ? null : `${textoDelDescansoGuardado(entreMs)} entre ${superserie ? 'vueltas' : 'series'}`;
+  const descansos = [entre, antesDelSiguiente(bloque.descansoEscritoMs)].filter((parte) => parte !== null);
 
   return (
     <Tarjeta testID="bloque" style={estilos.bloque}>
@@ -105,45 +115,71 @@ export function BloqueGuardado({
             {ordenadas
               .filter((serie) => serie.ronda === ronda)
               .map((serie, c) => {
+                const descansadoMs = descansadoTras(serie);
+                const hecho = `${superserie ? `Vuelta ${v + 1}, ${nombreDe(serie.ejercicioId)}` : `Serie ${v + 1}`}: ${resumenDeSerieGuardada(serie)}`;
                 const resumen = (
                   <Text style={[datos, estilos.resumen, { color: paleta.texto }]}>{resumenDeSerieGuardada(serie)}</Text>
                 );
-                return (
-                  <View
-                    key={serie.id}
-                    testID="serie"
-                    accessible
-                    accessibilityLabel={`${superserie ? `Vuelta ${v + 1}, ${nombreDe(serie.ejercicioId)}` : `Serie ${v + 1}`}: ${resumenDeSerieGuardada(serie)}`}
-                    style={estilos.fila}
-                  >
-                    <Text
-                      style={[datos, estilos.numero, { width: espacio[6] * fontScale, color: paleta.textoTenue }]}
-                    >
-                      {c === 0 ? v + 1 : ''}
+                const descansado = descansadoMs !== null && (
+                  <View testID="descansado" style={estilos.descansado}>
+                    <Icono nombre="cronometro" color={paleta.textoTenue} tamano={ICONO_DE_LO_DESCANSADO} />
+                    <Text style={[datos, estilos.textoDeLoDescansado, { color: paleta.textoTenue }]}>
+                      {textoDelDescansoGuardado(descansadoMs)}
                     </Text>
-                    {superserie && grande ? (
-                      // Con la letra grande, el nombre entero y, debajo, lo que se hizo.
-                      <View testID="ejercicio-y-resumen" style={estilos.enColumna}>
-                        <Text style={[estilos.deQue, { color: paleta.textoTenue }]}>{nombreDe(serie.ejercicioId)}</Text>
-                        {resumen}
-                      </View>
-                    ) : (
-                      <>
-                        {superserie && (
-                          <Text numberOfLines={1} style={[estilos.deQue, estilos.deQueEnFila, { color: paleta.textoTenue }]}>
-                            {nombreDe(serie.ejercicioId)}
-                          </Text>
-                        )}
-                        {resumen}
-                      </>
-                    )}
                   </View>
+                );
+                return (
+                  <Fragment key={serie.id}>
+                    <View
+                      testID="serie"
+                      accessible
+                      accessibilityLabel={descansadoMs === null ? hecho : `${hecho}. ${fraseDeLoDescansado(descansadoMs)}`}
+                      style={estilos.fila}
+                    >
+                      <Text
+                        style={[datos, estilos.numero, { width: espacio[6] * fontScale, color: paleta.textoTenue }]}
+                      >
+                        {c === 0 ? v + 1 : ''}
+                      </Text>
+                      {grande && (superserie || descansadoMs !== null) ? (
+                        // Con la letra grande, en columna: el nombre entero, lo que se hizo y lo que se descansó.
+                        <View testID="ejercicio-y-resumen" style={estilos.enColumna}>
+                          {superserie && (
+                            <Text style={[estilos.deQue, { color: paleta.textoTenue }]}>{nombreDe(serie.ejercicioId)}</Text>
+                          )}
+                          {resumen}
+                          {descansado}
+                        </View>
+                      ) : (
+                        <>
+                          {superserie && (
+                            <Text numberOfLines={1} style={[estilos.deQue, estilos.deQueEnFila, { color: paleta.textoTenue }]}>
+                              {nombreDe(serie.ejercicioId)}
+                            </Text>
+                          )}
+                          {resumen}
+                          {!superserie && descansado && <View style={estilos.alFinal}>{descansado}</View>}
+                        </>
+                      )}
+                    </View>
+                    {/* El lector de pantalla ya lo dice en la fila de arriba. */}
+                    {superserie && !grande && descansado && (
+                      <View
+                        testID="debajo-de-la-vuelta"
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                        style={estilos.debajo}
+                      >
+                        {descansado}
+                      </View>
+                    )}
+                  </Fragment>
                 );
               })}
           </View>
         ))}
       </View>
-      {descansos.length > 0 && pieDeDescansos(`Descansos: ${descansos.join(' · ')}`)}
+      {descansos.length > 0 && pieDeDescansos(`${hayDeVerdad ? 'Previsto' : 'Descansos'}: ${descansos.join(' · ')}`)}
     </Tarjeta>
   );
 }
@@ -204,6 +240,21 @@ const estilos = StyleSheet.create({
   },
   deQueEnFila: {
     flex: 1,
+  },
+  descansado: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  textoDeLoDescansado: {
+    fontSize: 15,
+  },
+  // Al final de la fila: si no cabe todo, encoge lo que se hizo, que se parte en dos líneas.
+  alFinal: {
+    marginLeft: 'auto',
+  },
+  debajo: {
+    alignItems: 'flex-end',
   },
   descansos: {
     flexDirection: 'row',

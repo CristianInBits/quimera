@@ -34,8 +34,8 @@ export type Serie = {
   distanciaM: number | null;
   calorias: number | null;
   /**
-   * El descanso que vale: el de verdad, si se midió o se corrigió, y si no, el
-   * escrito. Detrás de la última vuelta es null: ese descanso es el del bloque.
+   * El descanso que vale: el de verdad, si se apuntó, y si no, el escrito.
+   * Detrás de la última vuelta es null: ese descanso es el del bloque.
    */
   descansoMs: number | null;
   /**
@@ -51,12 +51,24 @@ export type Bloque = {
   id: string;
   metrosCorridos: number | null;
   tiempoMs: number | null;
-  /** El descanso que vale hasta el bloque siguiente: el de verdad, si se midió o se corrigió, y si no, el escrito. */
+  /**
+   * El descanso que vale detrás del bloque, antes del siguiente si lo hay: el de
+   * verdad, si se apuntó, y si no, el escrito.
+   */
   descansoMs: number | null;
   /** El descanso que tenía escrito el bloque hasta el siguiente. */
   descansoEscritoMs: number | null;
   series: Serie[];
 };
+
+/**
+ * Lo que se descansó de verdad detrás de una serie o de un bloque, si se apuntó,
+ * o null si el que vale es el escrito. Uno de verdad que coincide con el escrito
+ * no se distingue de uno sin apuntar, y da null.
+ */
+export function descansoMedido(fila: Pick<Bloque, 'descansoMs' | 'descansoEscritoMs'>): number | null {
+  return fila.descansoMs === fila.descansoEscritoMs ? null : fila.descansoMs;
+}
 
 export type Entreno = {
   id: string;

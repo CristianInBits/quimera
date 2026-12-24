@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { StyleSheet, useColorScheme } from 'react-native';
 
-import { Descansos } from '@/gimnasio/Descansos';
+import { Descansos, ayudaDelDescanso, textoDelDescanso } from '@/gimnasio/Descansos';
 import { PALETAS } from '@/tema/colores';
 
 // La escala de la letra del sistema: en Jest vale 2 si no se dice otra cosa.
@@ -75,6 +75,22 @@ describe('Los descansos de un bloque', () => {
 
     await fireEvent.press(linea);
     expect(screen.queryByLabelText(ENTRE_SERIES)).toBeNull();
+  });
+
+  it('cada campo dice debajo lo mismo en minutos y segundos, o nada si no dice nada nuevo', async () => {
+    expect(['', ' ', '0', '45', ' 90 ', '1:30', 'mucho'].map((escrito) => [textoDelDescanso(escrito), ayudaDelDescanso(escrito)])).toEqual([
+      [null, null],
+      [null, null],
+      ['sin parar', 'sin parar'],
+      ['0:45', '0:45'],
+      ['1:30', '1:30'],
+      ['1:30', null],
+      ['mucho', null],
+    ]);
+    await render(descansos({ despues: '0' }));
+    await fireEvent.press(screen.getByLabelText('Descansos de Press banca: 1:30 entre series · sin parar antes del siguiente'));
+    const ayudas = screen.getAllByTestId('campo-con-pasos').map((campo) => (campo.children[2] as typeof campo).props.children);
+    expect(ayudas).toEqual(['1:30', 'sin parar']);
   });
 
   it('sin nada que apuntar, en el último bloque de una carrera, no salen', async () => {

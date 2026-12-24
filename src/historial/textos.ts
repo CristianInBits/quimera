@@ -34,6 +34,15 @@ export function textoDelDescansoGuardado(ms: number): string {
   return ms % 1000 === 0 ? textoDeSegundos(ms / 1000) : msATexto(ms);
 }
 
+/**
+ * Lo que se descansó de verdad detrás de una serie, para el lector de pantalla: «Descansaste 1:42.» o «No
+ * descansaste.». A la vista pone «sin parar», al lado del cronómetro; dicho detrás de unas repeticiones,
+ * parecería que se hicieron sin parar.
+ */
+export function fraseDeLoDescansado(ms: number): string {
+  return ms === 0 ? 'No descansaste.' : `Descansaste ${textoDelDescansoGuardado(ms)}.`;
+}
+
 /** Un tiempo guardado en minutos, si son enteros, o como reloj: «12 minutos» o «12:30». */
 export function textoDelTiempoGuardado(ms: number): string {
   return ms % 60_000 === 0 ? textoDeMinutos(ms / 60_000) : msATexto(ms);

@@ -11,16 +11,19 @@ import { horaDeInstante } from '@/datos/fechas';
 import { usePaleta } from '@/tema/colores';
 import { datos, esLetraGrande, espacio, radio, texto, titulos, toqueMinimo } from '@/tema/medidas';
 
+import { DescansoDeVerdad } from './DescansoDeVerdad';
 import { Descansos } from './Descansos';
 import {
   anadirVuelta,
   cambiarSerie,
+  descansoPrevisto,
   enlazar,
   igualQueLaAnterior,
   marcarHecha,
   notasDelBloque,
   pasoDeSerie,
   quitarBloque,
+  quitarMarca,
   quitarVuelta,
   separar,
   serieVaciaDeDatos,
@@ -91,6 +94,7 @@ export function BloqueDeEjercicio({
   ejercicios,
   siguiente,
   ultimo,
+  corrigiendo,
   elegida,
   alElegir,
   cambiar,
@@ -107,6 +111,8 @@ export function BloqueDeEjercicio({
   siguiente: string | null;
   /** El último bloque no tiene descanso hasta el siguiente. */
   ultimo: boolean;
+  /** Si se corrige un entreno guardado: sus series se hicieron, aunque no lleven marca. */
+  corrigiendo: boolean;
   elegida: string | null;
   alElegir: (serieId: string | null) => void;
   cambiar: (cambio: Cambio) => void;
@@ -197,10 +203,10 @@ export function BloqueDeEjercicio({
 
       <View testID="vueltas" style={superserie && estilos.vueltas}>
         {bloque.vueltas.map((vuelta, v) => (
-          <View key={vuelta[0].id}>
-            {vuelta.map((serie, c) => {
+          <View key={vuelta.series[0].id}>
+            {vuelta.series.map((serie, c) => {
               const abierta = serie.id === elegida;
-              const anterior = bloque.vueltas[v - 1]?.[c];
+              const anterior = bloque.vueltas[v - 1]?.series[c];
               const ejercicio = ejercicios[c];
               const resumen = resumenDeSerie(serie);
               return (
@@ -299,6 +305,20 @@ export function BloqueDeEjercicio({
                           />
                         ))}
                       </View>
+                      {/* En una superserie se descansa detrás de la vuelta, después de su último ejercicio. */}
+                      {c === vuelta.series.length - 1 && (
+                        <DescansoDeVerdad
+                          // Al quitar la marca se empieza de nuevo: si el descanso se ha ido con ella, el campo también.
+                          key={serie.hecha === null ? 'sin-marca' : 'hecha'}
+                          bloqueId={bloque.id}
+                          serieId={serie.id}
+                          despuesDe={`la ${superserie ? 'vuelta' : 'serie'} ${v + 1}`}
+                          valor={vuelta.descansoDeVerdad}
+                          previsto={descansoPrevisto(bloque, v, ultimo)}
+                          siempre={corrigiendo || serie.hecha !== null}
+                          cambiar={cambiar}
+                        />
+                      )}
                       {/* Serie hecha y Quitar esta serie van en fila, como en la maqueta, si caben enteros.
                           Con la letra grande, o ya hecha, que dice la hora, el primero ocupa su línea. */}
                       <View testID="acciones" style={estilos.acciones}>
@@ -316,14 +336,16 @@ export function BloqueDeEjercicio({
                             iconoDetras={serie.hecha === null}
                             variante={serie.hecha === null ? 'relleno' : 'secundario'}
                             alPulsar={() => {
-                              cambiar((e) => marcarHecha(e, bloque.id, serie.id, serie.hecha === null ? Date.now() : null));
                               if (serie.hecha !== null) {
-                                AccessibilityInfo.announceForAccessibility('Marca quitada.');
+                                // Puede llevarse también lo que se descansó detrás: se puede deshacer, y el aviso lo dice.
+                                conDeshacer('Marca quitada', (e) => quitarMarca(e, bloque.id, serie.id));
                                 return;
                               }
+                              const ahora = Date.now();
+                              cambiar((e) => marcarHecha(e, bloque.id, serie.id, ahora));
                               // En una superserie se sigue con el ejercicio siguiente de la vuelta. El
                               // botón desaparece, así que el lector de pantalla dice adónde se ha ido.
-                              const otra = vuelta[c + 1];
+                              const otra = vuelta.series[c + 1];
                               alElegir(otra?.id ?? null);
                               AccessibilityInfo.announceForAccessibility(
                                 otra === undefined

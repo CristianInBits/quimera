@@ -1,7 +1,17 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { renderRouter, screen, testRouter } from 'expo-router/testing-library';
-import { AccessibilityInfo, Alert, AppState, Dimensions, Platform, ScrollView, StyleSheet, useColorScheme } from 'react-native';
+import {
+  AccessibilityInfo,
+  Alert,
+  AppState,
+  Dimensions,
+  Keyboard,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  useColorScheme,
+} from 'react-native';
 
 import Historial from '@/app/(pestanas)/historial';
 import Pestanas from '@/app/(pestanas)/_layout';
@@ -210,7 +220,7 @@ describe('Apuntar un entreno de gimnasio', () => {
     await apuntarUnPress();
     await testRouter.back('/apuntar');
     await dejarPasar();
-    expect(enElBorrador().bloques[0].vueltas[0][0]).toMatchObject({ peso: '60', repeticiones: '8' });
+    expect(enElBorrador().bloques[0].vueltas[0].series[0]).toMatchObject({ peso: '60', repeticiones: '8' });
   });
 
   it('al descartar un entreno retomado, Apuntar deja de decir que hay uno a medias', async () => {
@@ -425,6 +435,118 @@ describe('Apuntar un entreno de gimnasio', () => {
     expect(mockBase.mirar('SELECT COUNT(*) AS n FROM serie')).toEqual([{ n: 2 }]);
   });
 
+  /** Añade una serie igual que la anterior y la marca como hecha. */
+  async function otraSerieIgual() {
+    await fireEvent.press(screen.getByLabelText('Añadir una serie de Press banca'));
+    await fireEvent.press(await screen.findByText('Igual que la anterior (60 kg × 8)'));
+    await fireEvent.press(screen.getByText('Serie hecha'));
+  }
+
+  it('lo que se descansó después de una serie hecha se escribe al volver a abrirla, y se guarda al lado de lo previsto', async () => {
+    const app = await abrirElEditor();
+    await apuntarUnPress();
+    // Sin hacer, la serie no pregunta por su descanso.
+    expect(screen.queryByText('Descansaste después (segundos)')).toBeNull();
+    await fireEvent.press(screen.getByText('Serie hecha'));
+    await otraSerieIgual();
+    await fireEvent.press(screen.getByLabelText(/^Descansos de Press banca/));
+    await fireEvent.changeText(screen.getByLabelText('Descanso entre series de Press banca, en segundos'), '90');
+
+    await fireEvent.press(screen.getByLabelText('Serie 1: 60 kg × 8, hecha'));
+    expect(screen.getByText('Vale lo previsto: 1:30.')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Descanso después de la serie 1, en segundos'), '102');
+    expect(screen.getByText('1:42')).toBeOnTheScreen();
+    // Detrás de la última serie del último ejercicio no hay nada previsto.
+    await fireEvent.press(screen.getByLabelText('Serie 2: 60 kg × 8, hecha'));
+    expect(screen.getByText('Sin medir.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Subir Descanso después de la serie 2, en segundos'));
+
+    // Va en el borrador: al salir y volver, sigue ahí.
+    await dejarPasar();
+    await testRouter.back('/apuntar');
+    await fireEvent.press(await screen.findByLabelText('Gimnasio, tienes uno a medias'));
+    await fireEvent.press(await screen.findByLabelText('Serie 1: 60 kg × 8, hecha'));
+    expect(screen.getByLabelText('Descanso después de la serie 1, en segundos').props.value).toBe('102');
+
+    await fireEvent.press(screen.getByLabelText('7, duro'));
+    await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '45');
+    await fireEvent.press(screen.getByText('Guardar'));
+    await waitFor(() => expect(app.getPathname()).toBe('/'));
+    expect(mockBase.mirar('SELECT ronda, descanso_ms AS vale, descanso_escrito_ms AS escrito FROM serie ORDER BY ronda')).toEqual([
+      { ronda: 1, vale: 102_000, escrito: 90_000 },
+      { ronda: 2, vale: null, escrito: 90_000 },
+    ]);
+    expect(mockBase.mirar('SELECT descanso_ms AS vale, descanso_escrito_ms AS escrito FROM bloque')).toEqual([{ vale: 15_000, escrito: null }]);
+  });
+
+  it('quitar la marca se lleva lo que se descansó después, y Deshacer devuelve las dos cosas', async () => {
+    await abrirElEditor();
+    await apuntarUnPress();
+    await fireEvent.press(screen.getByText('Serie hecha'));
+    await fireEvent.press(screen.getByLabelText('Serie 1: 60 kg × 8, hecha'));
+    await fireEvent.changeText(screen.getByLabelText('Descanso después de la serie 1, en segundos'), '102');
+    await fireEvent.press(screen.getByText(/^Quitar la marca de las/));
+    expect(screen.getByLabelText('Serie 1: 60 kg × 8')).toBeOnTheScreen();
+    expect(screen.queryByText('Descansaste después (segundos)')).toBeNull();
+    await dejarPasar();
+    expect(enElBorrador().bloques[0].vueltas[0]).toMatchObject({ descansoDeVerdad: '', series: [{ hecha: null }] });
+
+    await fireEvent.press(screen.getByText('Deshacer'));
+    expect(screen.getByLabelText('Serie 1: 60 kg × 8, hecha')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Descanso después de la serie 1, en segundos').props.value).toBe('102');
+  });
+
+  it('lo que se puede deshacer cierra el teclado, que taparía el aviso; marcar una serie o escribir, no', async () => {
+    const cerrarElTeclado = espiar(jest.spyOn(Keyboard, 'dismiss'));
+    await abrirElEditor();
+    await apuntarUnPress();
+    await fireEvent.press(screen.getByText('Serie hecha'));
+    await fireEvent.press(screen.getByLabelText('Serie 1: 60 kg × 8, hecha'));
+    await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '9');
+    expect(cerrarElTeclado).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText(/^Quitar la marca de las/));
+    expect(cerrarElTeclado).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Deshacer')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Quitar esta serie'));
+    expect(cerrarElTeclado).toHaveBeenCalledTimes(2);
+  });
+
+  it('dos marcas quitadas seguidas dan dos avisos: el segundo dura sus segundos enteros, y el lector de pantalla lo dice otra vez', async () => {
+    const anuncio = espiar(jest.spyOn(AccessibilityInfo, 'announceForAccessibility'));
+    await abrirElEditor();
+    await apuntarUnPress();
+    await fireEvent.press(screen.getByText('Serie hecha'));
+    await otraSerieIgual();
+    anuncio.mockClear();
+    const casiTodoElAviso = (SEGUNDOS_PARA_DESHACER - 1) * 1000;
+    for (const numero of [1, 2]) {
+      await fireEvent.press(screen.getByLabelText(`Serie ${numero}: 60 kg × 8, hecha`));
+      await fireEvent.press(screen.getByText(/^Quitar la marca de las/));
+      await dejarPasar(casiTodoElAviso);
+    }
+    expect(screen.getByText('Marca quitada')).toBeOnTheScreen();
+    expect(anuncio.mock.calls).toEqual([['Marca quitada. Se puede deshacer.'], ['Marca quitada. Se puede deshacer.']]);
+    // Deshacer devuelve la última, y no la de antes.
+    await fireEvent.press(screen.getByText('Deshacer'));
+    expect(screen.getByLabelText('Serie 1: 60 kg × 8')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Serie 2: 60 kg × 8, hecha')).toBeOnTheScreen();
+  });
+
+  it('una serie marcada como hecha y sin números no se queda fuera en silencio: se dice cuál es, y no se guarda nada', async () => {
+    await abrirElEditor();
+    await apuntarUnPress();
+    await fireEvent.press(screen.getByLabelText('Añadir una serie de Press banca'));
+    await fireEvent.press(await screen.findByText('Serie hecha'));
+    await fireEvent.press(screen.getByLabelText('7, duro'));
+    await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '45');
+    await fireEvent.press(screen.getByText('Guardar'));
+    await dejarPasar();
+    expect(
+      screen.getByText('Press banca, serie 2: está marcada como hecha, pero no tiene números. Escríbelos o quita la marca.'),
+    ).toBeOnTheScreen();
+    expect(guardados()).toBe(0);
+  });
+
   it('la marca de una serie hecha se quita con su botón: la serie sigue abierta, y el lector de pantalla lo dice', async () => {
     const anuncio = espiar(jest.spyOn(AccessibilityInfo, 'announceForAccessibility'));
     await abrirElEditor();
@@ -438,7 +560,7 @@ describe('Apuntar un entreno de gimnasio', () => {
     await fireEvent.press(screen.getByText(/^Quitar la marca de las [0-9]{2}:[0-9]{2}$/));
     expect(screen.getByText('Serie hecha')).toBeOnTheScreen();
     expect(screen.getByLabelText('Serie 1: 60 kg × 8')).toBeOnTheScreen();
-    expect(anuncio.mock.calls).toEqual([['Marca quitada.']]);
+    expect(anuncio.mock.calls).toEqual([['Marca quitada. Se puede deshacer.']]);
   });
 
   it('quitar un ejercicio se puede deshacer', async () => {

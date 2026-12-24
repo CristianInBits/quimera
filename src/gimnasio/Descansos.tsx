@@ -19,9 +19,16 @@ export function textoDelDescanso(segundos: string): string | null {
   return n === 0 ? 'sin parar' : textoDeSegundos(n);
 }
 
+/** La línea de debajo de un descanso escrito en segundos: «1:30» o «sin parar», o null si no dice nada nuevo. */
+export function ayudaDelDescanso(segundos: string): string | null {
+  const leido = textoDelDescanso(segundos);
+  return leido === segundos.trim() ? null : leido;
+}
+
 /**
- * Los descansos de un bloque, plegados en una línea que dice los que hay: son
- * opcionales, y abiertos ocuparían sitio en cada ejercicio. Se apuntan en
+ * Los descansos previstos de un bloque, plegados en una línea que dice los que
+ * hay: son opcionales, y abiertos ocuparían sitio en cada ejercicio. Los que se
+ * hicieron de verdad van en cada serie (DescansoDeVerdad). Se apuntan en
  * segundos, que es como se cuentan en el gimnasio. La línea y, al abrirla,
  * sus campos van juntos sobre el fondo suave. Con la letra grande, el resumen
  * baja debajo del título, a todo el ancho.
@@ -54,9 +61,9 @@ export function Descansos({
     entre === null || entreSeries === null ? null : `${entre} ${entreSeries.titulo.toLowerCase()}`,
     antes === null ? null : `${antes} antes del siguiente`,
   ].filter((parte) => parte !== null);
-  // Sin «… || 'sin apuntar'» detrás de los ternarios: con esa forma, React
+  // Sin «… || 'nada previsto'» detrás de los ternarios: con esa forma, React
   // Compiler se rinde y deja el componente sin compilar, sin avisar.
-  const resumen = partes.length > 0 ? partes.join(' · ') : 'sin apuntar';
+  const resumen = partes.length > 0 ? partes.join(' · ') : 'nada previsto';
   const grande = esLetraGrande(fontScale);
   const lineaDelResumen = (
     <Text style={[datos, estilos.resumen, grande && estilos.resumenDebajo, { color: paleta.textoTenue }]}>
@@ -86,7 +93,7 @@ export function Descansos({
               etiqueta={`${entreSeries.titulo} (segundos)`}
               etiquetaAccesible={`Descanso ${entreSeries.titulo.toLowerCase()} de ${nombre}, en segundos`}
               valor={entreSeries.valor}
-              ayuda={entre !== null && entre !== entreSeries.valor.trim() ? entre : null}
+              ayuda={ayudaDelDescanso(entreSeries.valor)}
               alCambiar={(valor) => cambiar((e) => cambiarDescanso(e, bloqueId, 'descansoEntreSeries', valor))}
               alDarUnPaso={(sentido) => cambiar((e) => pasoDeDescanso(e, bloqueId, 'descansoEntreSeries', sentido))}
             />
@@ -96,7 +103,7 @@ export function Descansos({
               etiqueta="Antes del siguiente (segundos)"
               etiquetaAccesible={`Descanso después de ${nombre}, en segundos`}
               valor={despues}
-              ayuda={antes !== null && antes !== despues.trim() ? antes : null}
+              ayuda={ayudaDelDescanso(despues)}
               alCambiar={(valor) => cambiar((e) => cambiarDescanso(e, bloqueId, 'descansoDespues', valor))}
               alDarUnPaso={(sentido) => cambiar((e) => pasoDeDescanso(e, bloqueId, 'descansoDespues', sentido))}
             />

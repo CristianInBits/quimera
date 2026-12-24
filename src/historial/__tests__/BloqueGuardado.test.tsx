@@ -100,6 +100,26 @@ const SUPERSERIE: Bloque = {
   ]),
 };
 
+/**
+ * La sentadilla con lo que se descansó de verdad: 1:42 detrás de la primera
+ * serie, lo previsto detrás de la segunda, sin parar detrás de la tercera y,
+ * detrás de la última, 2:45, que va en el bloque.
+ */
+const CON_LO_DESCANSADO: Bloque = {
+  ...SENTADILLA,
+  id: 'con-lo-descansado',
+  descansoMs: 165_000,
+  series: SENTADILLA.series.map((s, i) => ({ ...s, id: `d${i}`, descansoMs: [102_000, 120_000, 0, null][i] })),
+};
+
+/** La superserie con lo que se descansó de verdad: 1:42 detrás de la primera vuelta y 0:45 detrás de la segunda. */
+const SUPERSERIE_CON_LO_DESCANSADO: Bloque = {
+  ...SUPERSERIE,
+  id: 'superserie-con-lo-descansado',
+  descansoMs: 45_000,
+  series: SUPERSERIE.series.map((s, i) => ({ ...s, id: `sd${i}`, descansoMs: i === 1 ? 102_000 : s.descansoMs })),
+};
+
 const bloque = (b: Bloque) => <BloqueGuardado bloque={b} ejercicios={EJERCICIOS} />;
 
 describe('Un bloque de un entreno guardado', () => {
@@ -164,17 +184,114 @@ describe('Un bloque de un entreno guardado', () => {
     expect(estilo(frase)).toMatchObject({ flexShrink: 1, fontSize: 14, lineHeight: 20, fontVariant: ['tabular-nums'] });
   });
 
-  it('solo enseña el descanso que vale: el escrito no se ve, ni si es otro ni si es el único', async () => {
-    const series = SENTADILLA.series.map((s) => ({ ...s, descansoEscritoMs: 90_000 }));
-    await render(
-      <>
-        {bloque({ ...SENTADILLA, descansoEscritoMs: 60_000, series })}
-        {bloque({ ...SENTADILLA, id: 'una-serie', descansoMs: null, series: [{ ...series[3], ronda: 1 }] })}
-      </>,
-    );
-    expect(screen.getAllByTestId('bloque')).toHaveLength(2);
-    expect(screen.getAllByTestId('descansos')).toHaveLength(1);
-    expect(screen.getByTestId('descansos')).toHaveTextContent('Descansos: 2:00 entre series · 2:30 antes del siguiente');
+  it('lo que se descansó de verdad va al final de la fila de su serie, con su cronómetro, y el pie dice que lo escrito era lo previsto', async () => {
+    await render(bloque(CON_LO_DESCANSADO));
+    const filas = screen.getAllByTestId('serie');
+    // Lo que coincide con lo previsto no se repite; lo de detrás de la última serie sale del bloque.
+    expect(filas.map((fila) => fila.props.accessibilityLabel)).toEqual([
+      'Serie 1: 60 kg × 10. Descansaste 1:42.',
+      'Serie 2: 80 kg × 8',
+      'Serie 3: 90 kg × 6. No descansaste.',
+      'Serie 4: 90 kg × 6. Descansaste 2:45.',
+    ]);
+    expect(filas.map((fila) => fila.children.length)).toEqual([3, 2, 3, 3]);
+    expect(filas.map((fila) => within(fila).queryByTestId('descansado'))).toEqual([expect.anything(), null, expect.anything(), expect.anything()]);
+    const alFinal = (filas[0].children as Elemento[])[2];
+    expect(alFinal).toHaveTextContent('1:42');
+    expect(alFinal).toHaveStyle({ marginLeft: 'auto' });
+    // Si no cabe todo, encoge lo que se hizo, y no el descanso.
+    expect(estilo(alFinal).flexShrink ?? 0).toBe(0);
+    const descansado = within(alFinal).getByTestId('descansado');
+    expect(descansado).toHaveStyle({ flexDirection: 'row', alignItems: 'center', gap: 5 });
+    const [icono, cifra] = descansado.children as Elemento[];
+    expect(within(descansado).getByTestId('icono-cronometro', ocultos)).toBe(icono);
+    expect(estilo(icono)).toMatchObject({ width: 16, height: 16 });
+    expect(estilo(cifra)).toMatchObject({ fontSize: 15, fontVariant: ['tabular-nums'] });
+    expect(within(filas[2]).getByText('sin parar')).toBeOnTheScreen();
+    expect(screen.getByTestId('descansos')).toHaveTextContent('Previsto: 2:00 entre series · 2:30 antes del siguiente');
+    expect(screen.queryByTestId('debajo-de-la-vuelta', ocultos)).toBeNull();
+  });
+
+  it('el pie dice solo lo escrito: con una serie no hay nada entre series, y sin nada escrito no hay pie', async () => {
+    const [primera, segunda] = CON_LO_DESCANSADO.series;
+    const casos: [Bloque, string | null, string[]][] = [
+      // Una sola serie, con lo escrito entre series y sin nada escrito detrás, como en el último ejercicio.
+      [{ ...CON_LO_DESCANSADO, descansoMs: 45_000, descansoEscritoMs: null, series: [{ ...primera, descansoMs: null }] }, null, ['Serie 1: 60 kg × 10. Descansaste 0:45.']],
+      [{ ...CON_LO_DESCANSADO, series: [{ ...primera, descansoMs: null }] }, 'Previsto: 2:30 antes del siguiente', ['Serie 1: 60 kg × 10. Descansaste 2:45.']],
+      // Sin nada escrito, lo de cada serie va en su fila y abajo no hay nada.
+      [
+        { ...CON_LO_DESCANSADO, descansoMs: null, descansoEscritoMs: null, series: [{ ...primera, descansoEscritoMs: null }, { ...segunda, descansoMs: null, descansoEscritoMs: null }] },
+        null,
+        ['Serie 1: 60 kg × 10. Descansaste 1:42.', 'Serie 2: 80 kg × 8'],
+      ],
+      // «Sin parar», escrito, no es lo mismo que no tener nada escrito: se dice.
+      [
+        {
+          ...CON_LO_DESCANSADO,
+          descansoMs: 0,
+          descansoEscritoMs: 0,
+          series: [{ ...primera, descansoMs: 0, descansoEscritoMs: 0 }, { ...segunda, descansoMs: null, descansoEscritoMs: 0 }],
+        },
+        'Descansos: sin parar entre series · sin parar antes del siguiente',
+        ['Serie 1: 60 kg × 10', 'Serie 2: 80 kg × 8'],
+      ],
+      // Lo único de verdad es no haber parado: también es algo, y lo escrito pasa a ser lo previsto.
+      [
+        { ...CON_LO_DESCANSADO, descansoMs: 150_000, series: [{ ...primera, descansoMs: 0 }, { ...segunda, descansoMs: null }] },
+        'Previsto: 2:00 entre series · 2:30 antes del siguiente',
+        ['Serie 1: 60 kg × 10. No descansaste.', 'Serie 2: 80 kg × 8'],
+      ],
+      // Lo escrito entre series, sin medir nada, y una serie sola: como hasta ahora, no sale.
+      [{ ...SENTADILLA, descansoMs: null, descansoEscritoMs: null, series: [{ ...SENTADILLA.series[3], ronda: 1 }] }, null, ['Serie 1: 90 kg × 6']],
+    ];
+    for (const [caso, pie, etiquetas] of casos) {
+      await render(bloque(caso));
+      expect(screen.getAllByTestId('serie').map((fila) => fila.props.accessibilityLabel)).toEqual(etiquetas);
+      expect(screen.queryByTestId('descansos')?.children[1]).toEqual(pie === null ? undefined : expect.anything());
+      if (pie !== null) expect(screen.getByTestId('descansos')).toHaveTextContent(pie);
+    }
+  });
+
+  it('en una superserie, lo que se descansó va debajo de la última fila de su vuelta, a la derecha, y el lector lo dice en ella', async () => {
+    await render(bloque(SUPERSERIE_CON_LO_DESCANSADO));
+    expect(screen.getAllByTestId('serie').map((fila) => fila.props.accessibilityLabel)).toEqual([
+      'Vuelta 1, Zancadas: 14 kg × 12',
+      'Vuelta 1, Plancha: 1:00. Descansaste 1:42.',
+      'Vuelta 2, Zancadas: 14 kg × 12',
+      'Vuelta 2, Plancha: 1:00. Descansaste 0:45.',
+    ]);
+    const vueltas = screen.getByTestId('series').children as Elemento[];
+    expect(vueltas.map((vuelta) => (vuelta.children as Elemento[]).map((hijo) => hijo.props.testID))).toEqual([
+      ['serie', 'serie', 'debajo-de-la-vuelta'],
+      ['serie', 'serie', 'debajo-de-la-vuelta'],
+    ]);
+    // En la fila, su sitio es de lo que se hizo: ahí no sale otra vez.
+    expect(screen.getAllByTestId('serie').map((fila) => within(fila).queryByTestId('descansado'))).toEqual([null, null, null, null]);
+    const debajo = screen.getAllByTestId('debajo-de-la-vuelta', ocultos);
+    expect(debajo.map((linea) => within(linea).getByText(/:/, ocultos).props.children)).toEqual(['1:42', '0:45']);
+    expect(debajo[0]).toHaveStyle({ alignItems: 'flex-end' });
+    // Ya lo dice la fila: el lector de pantalla se salta la línea en los dos sistemas.
+    expect(debajo[0].props).toMatchObject({ accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
+    expect(screen.getByTestId('descansos')).toHaveTextContent('Previsto: 1:30 entre vueltas · 1:00 antes del siguiente');
+  });
+
+  it('con la letra grande, lo que se descansó va debajo de lo que se hizo, en su columna, también en un ejercicio suelto', async () => {
+    mockEscala = Math.fround(1.3);
+    await render(bloque(CON_LO_DESCANSADO));
+    const filas = screen.getAllByTestId('serie');
+    const columna = within(filas[0]).getByTestId('ejercicio-y-resumen');
+    expect(columna).toHaveStyle({ flex: 1 });
+    const [resumen, descansado] = columna.children as Elemento[];
+    expect(resumen).toHaveTextContent('60 kg × 10');
+    expect(descansado.props.testID).toBe('descansado');
+    expect(columna.children).toHaveLength(2);
+    // La que no lleva el suyo sigue en la fila; la que lleva «sin parar», no.
+    expect(filas.map((fila) => within(fila).queryByTestId('ejercicio-y-resumen') !== null)).toEqual([true, false, true, true]);
+
+    await render(bloque(SUPERSERIE_CON_LO_DESCANSADO));
+    const plancha = within(screen.getAllByTestId('serie')[1]).getByTestId('ejercicio-y-resumen');
+    expect((plancha.children as Elemento[]).map((hijo) => hijo.props.testID ?? hijo.props.children)).toEqual(['Plancha', '1:00', 'descansado']);
+    expect(screen.queryByTestId('debajo-de-la-vuelta', ocultos)).toBeNull();
   });
 
   it('sin descansos apuntados no hay raya, y la nota del ejercicio va debajo de su nombre', async () => {
@@ -320,6 +437,13 @@ describe('Un bloque de un entreno guardado', () => {
       expect(descansos).toHaveStyle({ borderTopColor: paleta.bordeSuave });
       expect((descansos.children as Elemento[])[1]).toHaveStyle({ color: paleta.textoTenue });
       expect(within(descansos).getByTestId('icono-cronometro', ocultos).props.tintColor).toBe(paleta.textoTenue);
+    });
+
+    it('lo que se descansó y su cronómetro van en el color tenue', async () => {
+      await render(bloque(CON_LO_DESCANSADO));
+      const [descansado] = screen.getAllByTestId('descansado');
+      expect(within(descansado).getByText('1:42')).toHaveStyle({ color: paleta.textoTenue });
+      expect(within(descansado).getByTestId('icono-cronometro', ocultos).props.tintColor).toBe(paleta.textoTenue);
     });
 
     it('la carrera en cinta: su nombre y lo que se hizo, en el color del texto', async () => {

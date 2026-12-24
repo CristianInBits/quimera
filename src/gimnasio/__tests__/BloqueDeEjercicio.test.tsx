@@ -1,11 +1,18 @@
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { useState } from 'react';
 import { StyleSheet, useColorScheme } from 'react-native';
 
 import { anchoEnFila } from '@/componentes/CampoConPasos';
 import type { Ejercicio } from '@/datos/ejercicios';
 import { horaDeInstante } from '@/datos/fechas';
 import { BloqueDeEjercicio, resumenSinPartir } from '@/gimnasio/BloqueDeEjercicio';
-import type { BloqueDeEjercicios, SerieEnEdicion } from '@/gimnasio/editor';
+import {
+  entrenoNuevo,
+  type BloqueDeEjercicios,
+  type EntrenoEnEdicion,
+  type SerieEnEdicion,
+  type VueltaEnEdicion,
+} from '@/gimnasio/editor';
 import { T0 } from '@/pruebas/datos';
 import { PALETAS } from '@/tema/colores';
 import { espacio } from '@/tema/medidas';
@@ -37,16 +44,19 @@ const serie = (id: string, datos: Partial<SerieEnEdicion> = {}): SerieEnEdicion 
   ...datos,
 });
 
+/** Una vuelta con esas series, y lo que se descansó de verdad detrás. */
+const vuelta = (series: SerieEnEdicion[], descansoDeVerdad = ''): VueltaEnEdicion => ({ series, descansoDeVerdad });
+
 /** Un press banca como el de la maqueta: dos series hechas, una a medias y otra sin apuntar. */
 const PRESS_BANCA: BloqueDeEjercicios = {
   tipo: 'ejercicios',
   id: 'b1',
   ejercicioIds: ['press'],
   vueltas: [
-    [serie('s1', { peso: '60', repeticiones: '10', hecha: T0 })],
-    [serie('s2', { peso: '70', repeticiones: '8', hecha: T0 + 180_000 })],
-    [serie('s3', { peso: '75', repeticiones: '6' })],
-    [serie('s4')],
+    vuelta([serie('s1', { peso: '60', repeticiones: '10', hecha: T0 })]),
+    vuelta([serie('s2', { peso: '70', repeticiones: '8', hecha: T0 + 180_000 })]),
+    vuelta([serie('s3', { peso: '75', repeticiones: '6' })]),
+    vuelta([serie('s4')]),
   ],
   descansoEntreSeries: '90',
   descansoDespues: '120',
@@ -58,13 +68,22 @@ const SUPERSERIE: BloqueDeEjercicios = {
   id: 'b2',
   ejercicioIds: ['remo', 'fondos'],
   vueltas: [
-    [serie('r1', { peso: '22', repeticiones: '10', hecha: T0 }), serie('f1', { repeticiones: '12', hecha: T0 + 60_000 })],
-    [serie('r2', { peso: '22', repeticiones: '10', hecha: T0 + 240_000 }), serie('f2')],
+    vuelta([serie('r1', { peso: '22', repeticiones: '10', hecha: T0 }), serie('f1', { repeticiones: '12', hecha: T0 + 60_000 })]),
+    vuelta([serie('r2', { peso: '22', repeticiones: '10', hecha: T0 + 240_000 }), serie('f2')]),
   ],
   descansoEntreSeries: '',
   descansoDespues: '',
 };
 const NOMBRE_DE_LA_SUPERSERIE = 'la superserie de Remo con mancuerna y Fondos en paralelas';
+/** Lo que el bloque pide además para pintarla. */
+const DE_LA_SUPERSERIE = {
+  nombre: {
+    enFrase: NOMBRE_DE_LA_SUPERSERIE,
+    alEmpezar: 'La superserie de Remo con mancuerna y Fondos en paralelas',
+    ejercicios: ['Remo con mancuerna', 'Fondos en paralelas'],
+  },
+  ejercicios: [REMO, FONDOS],
+};
 
 function bloque(props: Partial<Parameters<typeof BloqueDeEjercicio>[0]> = {}) {
   return (
@@ -74,6 +93,7 @@ function bloque(props: Partial<Parameters<typeof BloqueDeEjercicio>[0]> = {}) {
       ejercicios={[PRESS]}
       siguiente={null}
       ultimo={false}
+      corrigiendo={false}
       elegida={null}
       alElegir={() => {}}
       cambiar={() => {}}
@@ -86,16 +106,7 @@ function bloque(props: Partial<Parameters<typeof BloqueDeEjercicio>[0]> = {}) {
 }
 
 function superserie(props: Partial<Parameters<typeof BloqueDeEjercicio>[0]> = {}) {
-  return bloque({
-    bloque: SUPERSERIE,
-    nombre: {
-      enFrase: NOMBRE_DE_LA_SUPERSERIE,
-      alEmpezar: 'La superserie de Remo con mancuerna y Fondos en paralelas',
-      ejercicios: ['Remo con mancuerna', 'Fondos en paralelas'],
-    },
-    ejercicios: [REMO, FONDOS],
-    ...props,
-  });
+  return bloque({ bloque: SUPERSERIE, ...DE_LA_SUPERSERIE, ...props });
 }
 
 const fila = (nombre: string) => screen.getByRole('button', { name: nombre });
@@ -267,7 +278,7 @@ describe('Un ejercicio en el editor', () => {
   it('la cabecera lleva el nombre y Quitar, y debajo del nombre lo que conviene saber, como «En segundos»', async () => {
     await render(
       bloque({
-        bloque: { ...PRESS_BANCA, ejercicioIds: ['plancha'], vueltas: [[serie('p1', { segundos: '45' })]] },
+        bloque: { ...PRESS_BANCA, ejercicioIds: ['plancha'], vueltas: [vuelta([serie('p1', { segundos: '45' })])] },
         nombre: { enFrase: 'Plancha', alEmpezar: 'Plancha', ejercicios: ['Plancha'] },
         ejercicios: [PLANCHA],
       }),
@@ -399,6 +410,186 @@ describe('Una superserie en el editor', () => {
     await render(superserie());
     expect(screen.getAllByRole('button', { name: /^Vuelta \d/ })).toHaveLength(4);
     expect(screen.getByTestId('vueltas')).toHaveStyle({ marginTop: 2, gap: 6 });
+  });
+});
+
+describe('Lo que se descansó de verdad después de una serie', () => {
+  afterEach(() => {
+    mockEscala = 1;
+  });
+
+  const DE_LA_SERIE = 'Descanso después de la serie 1, en segundos';
+  const DE_LA_VUELTA = 'Descanso después de la vuelta 1, en segundos';
+  /** El campo, si se ve en la serie abierta. */
+  const campo = () => screen.queryByText('Descansaste después (segundos)')?.parent ?? null;
+  /** La línea de debajo del campo, o null si no hay. */
+  const ayuda = () => {
+    const hijos = (campo()?.children ?? []) as ReturnType<typeof screen.getByText>[];
+    return hijos.length === 3 ? hijos[2].props.children : null;
+  };
+  /** El botón que quita la marca de una serie hecha a esa hora. */
+  const quitarLaMarca = (de = T0) => ({ name: `Quitar la marca de las ${horaDeInstante(de)}` });
+  /** El press banca de la maqueta, con lo que se descansó detrás de cada serie. */
+  const conDescansos = (...descansos: string[]): BloqueDeEjercicios => ({
+    ...PRESS_BANCA,
+    vueltas: PRESS_BANCA.vueltas.map((v, i) => ({ ...v, descansoDeVerdad: descansos[i] ?? '' })),
+  });
+
+  /** El bloque con su entreno detrás: lo que se cambia, se ve. */
+  function Editable({ inicial, ...props }: { inicial: BloqueDeEjercicios } & Partial<Parameters<typeof BloqueDeEjercicio>[0]>) {
+    const [e, setE] = useState<EntrenoEnEdicion>(() => ({
+      ...entrenoNuevo(() => 'entreno', new Date(2026, 10, 15, 18, 30)),
+      selloLeido: props.corrigiendo === true ? T0 : null,
+      bloques: [inicial, { tipo: 'carrera', id: 'cinta', kilometros: '2', minutos: '', descansoDespues: '' }],
+    }));
+    const [primero] = e.bloques;
+    if (primero.tipo !== 'ejercicios') return null;
+    return bloque({ bloque: primero, cambiar: setE, conDeshacer: (_aviso, cambio) => setE(cambio), ...props });
+  }
+
+  it('en una serie hecha, su campo va entre lo apuntado y los botones, a todo el ancho, y dice lo que vale', async () => {
+    await render(bloque({ elegida: 's2' }));
+    const panel = screen.getByTestId('panel');
+    const partes = (panel.children as (typeof panel)[]).map((hijo) => hijo.props.testID ?? hijo.props.accessibilityLabel);
+    expect(partes).toEqual(['Igual que la anterior (60 kg × 10)', 'campos', 'campo-con-pasos', 'acciones']);
+    // No va en la fila del peso y las repeticiones: es de otra cosa.
+    expect(estilo(campo() as NonNullable<ReturnType<typeof campo>>).flexBasis).toBeUndefined();
+    expect(ayuda()).toBe('Vale lo previsto: 1:30.');
+    const entrada = screen.getByLabelText('Descanso después de la serie 2, en segundos');
+    expect(entrada.props).toMatchObject({ value: '', keyboardType: 'number-pad' });
+    expect(screen.getByRole('button', { name: 'Bajar Descanso después de la serie 2, en segundos' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Subir Descanso después de la serie 2, en segundos' })).toBeOnTheScreen();
+  });
+
+  it('en una serie sin hacer no sale, y al corregir un entreno guardado, sale en todas', async () => {
+    for (const elegida of ['s3', 's4']) {
+      await render(bloque({ elegida }));
+      expect(screen.getByTestId('panel')).toBeOnTheScreen();
+      expect(campo()).toBeNull();
+      await render(bloque({ elegida, corrigiendo: true }));
+      expect(campo()).not.toBeNull();
+    }
+  });
+
+  it.each([
+    // Detrás de una serie que no es la última, lo de entre series.
+    ['s1', {}, false, 'Vale lo previsto: 1:30.'],
+    ['s1', { descansoEntreSeries: '0' }, false, 'Vale lo previsto: sin parar.'],
+    ['s1', { descansoEntreSeries: '' }, false, 'Sin medir.'],
+    // Detrás de la última, lo de antes del siguiente, que en el último ejercicio no hay.
+    ['s4', {}, false, 'Vale lo previsto: 2:00.'],
+    ['s4', { descansoDespues: '' }, false, 'Sin medir.'],
+    ['s4', {}, true, 'Sin medir.'],
+  ])('vacío, detrás de la serie %s con %o, y si es el último %s, dice «%s»', async (elegida, cambios, ultimo, dice) => {
+    await render(bloque({ bloque: { ...PRESS_BANCA, ...cambios }, elegida, ultimo, corrigiendo: true }));
+    expect(ayuda()).toBe(dice);
+  });
+
+  it.each([
+    ['102', '1:42'],
+    ['0', 'sin parar'],
+    // Lo que no se entiende se deja como está, y se avisa al guardar.
+    ['1:42', null],
+  ])('escrito, «%s» dice debajo «%s»', async (valor, dice) => {
+    await render(bloque({ bloque: conDescansos(valor), elegida: 's1' }));
+    expect(screen.getByLabelText(DE_LA_SERIE).props.value).toBe(valor);
+    expect(ayuda()).toBe(dice);
+  });
+
+  it('en una superserie sale en el último ejercicio de la vuelta, y habla de la vuelta', async () => {
+    for (const corrigiendo of [false, true]) {
+      await render(superserie({ elegida: 'r1', corrigiendo }));
+      expect(screen.getByTestId('panel')).toBeOnTheScreen();
+      expect(campo()).toBeNull();
+      await render(superserie({ elegida: 'f1', corrigiendo }));
+      expect(screen.getByLabelText(DE_LA_VUELTA)).toBeOnTheScreen();
+      expect(ayuda()).toBe('Sin medir.');
+    }
+    // En la segunda vuelta falta el último: hasta hacerlo no se descansa, aunque el primero esté hecho.
+    await render(superserie({ elegida: 'f2' }));
+    expect(screen.getByTestId('panel')).toBeOnTheScreen();
+    expect(campo()).toBeNull();
+  });
+
+  it('se escribe y se cambia con sus botones, que parten de lo previsto, y cada serie lleva el suyo', async () => {
+    await render(<Editable inicial={PRESS_BANCA} elegida="s1" />);
+    await fireEvent.press(screen.getByLabelText(`Subir ${DE_LA_SERIE}`));
+    expect(screen.getByLabelText(DE_LA_SERIE).props.value).toBe('105');
+    expect(ayuda()).toBe('1:45');
+    await fireEvent.changeText(screen.getByLabelText(DE_LA_SERIE), '20');
+    await fireEvent.press(screen.getByLabelText(`Bajar ${DE_LA_SERIE}`));
+    await fireEvent.press(screen.getByLabelText(`Bajar ${DE_LA_SERIE}`));
+    await fireEvent.press(screen.getByLabelText(`Bajar ${DE_LA_SERIE}`));
+    expect(screen.getByLabelText(DE_LA_SERIE).props.value).toBe('0');
+    // Vacío, vuelve a valer lo previsto.
+    await fireEvent.changeText(screen.getByLabelText(DE_LA_SERIE), '');
+    expect(ayuda()).toBe('Vale lo previsto: 1:30.');
+
+    await screen.rerender(<Editable inicial={PRESS_BANCA} elegida="s2" />);
+    expect(screen.getByLabelText('Descanso después de la serie 2, en segundos').props.value).toBe('');
+  });
+
+  it('si la vuelta ya traía uno, se ve aunque la serie no esté hecha, y no se va mientras se borra para escribir otro', async () => {
+    const traia = conDescansos('', '', '95');
+    await render(<Editable inicial={traia} elegida="s3" />);
+    const entrada = () => screen.getByLabelText('Descanso después de la serie 3, en segundos');
+    expect(entrada().props.value).toBe('95');
+    await fireEvent.changeText(entrada(), '');
+    expect(entrada().props.value).toBe('');
+    await fireEvent.changeText(entrada(), '80');
+    await fireEvent.changeText(entrada(), '');
+    // Al cerrar la serie y volver a abrirla, ya no tiene nada, y la serie no está hecha.
+    await screen.rerender(<Editable inicial={traia} elegida={null} />);
+    await screen.rerender(<Editable inicial={traia} elegida="s3" />);
+    expect(screen.getByTestId('panel')).toBeOnTheScreen();
+    expect(campo()).toBeNull();
+  });
+
+  it('si el descanso le llega con la serie ya abierta, como al deshacer, tampoco se va al borrarlo', async () => {
+    await render(bloque({ elegida: 's3' }));
+    expect(campo()).toBeNull();
+    await screen.rerender(bloque({ bloque: conDescansos('', '', '95'), elegida: 's3' }));
+    expect(campo()).not.toBeNull();
+    await screen.rerender(bloque({ elegida: 's3' }));
+    expect(campo()).not.toBeNull();
+  });
+
+  it('en una superserie, el descanso se queda mientras la vuelta tenga otro ejercicio hecho, y se sigue viendo en el último', async () => {
+    const [primera, segunda] = SUPERSERIE.vueltas;
+    const conDescanso: BloqueDeEjercicios = { ...SUPERSERIE, vueltas: [{ ...primera, descansoDeVerdad: '180' }, segunda] };
+    for (const [serieId, marca] of [['r1', T0], ['f1', T0 + 60_000]] as const) {
+      await render(<Editable inicial={conDescanso} {...DE_LA_SUPERSERIE} elegida={serieId} />);
+      await fireEvent.press(screen.getByRole('button', quitarLaMarca(marca)));
+      await screen.rerender(<Editable inicial={conDescanso} {...DE_LA_SUPERSERIE} elegida="f1" />);
+      expect(screen.getByLabelText(DE_LA_VUELTA).props.value).toBe('180');
+    }
+  });
+
+  it('quitar la marca se puede deshacer, y se lleva el campo con lo que tenía; al corregir, los dos se quedan', async () => {
+    const cambiar = jest.fn();
+    const conDeshacer = jest.fn();
+    await render(bloque({ bloque: conDescansos('102'), elegida: 's1', cambiar, conDeshacer }));
+    await fireEvent.press(screen.getByRole('button', quitarLaMarca()));
+    expect(conDeshacer).toHaveBeenCalledWith('Marca quitada', expect.any(Function));
+    expect(cambiar).not.toHaveBeenCalled();
+
+    await render(<Editable inicial={conDescansos('102')} elegida="s1" />);
+    expect(screen.getByLabelText(DE_LA_SERIE).props.value).toBe('102');
+    await fireEvent.press(screen.getByRole('button', quitarLaMarca()));
+    expect(screen.getByRole('button', { name: 'Marcar como serie hecha' })).toBeOnTheScreen();
+    expect(campo()).toBeNull();
+
+    await render(<Editable inicial={conDescansos('102')} elegida="s1" corrigiendo />);
+    await fireEvent.press(screen.getByRole('button', quitarLaMarca()));
+    expect(screen.getByRole('button', { name: 'Marcar como serie hecha' })).toBeOnTheScreen();
+    expect(screen.getByLabelText(DE_LA_SERIE).props.value).toBe('102');
+  });
+
+  it('con la letra grande sigue a todo el ancho, con su línea debajo', async () => {
+    mockEscala = Math.fround(1.3);
+    await render(bloque({ elegida: 's1' }));
+    expect(estilo(campo() as NonNullable<ReturnType<typeof campo>>).flexBasis).toBeUndefined();
+    expect(ayuda()).toBe('Vale lo previsto: 1:30.');
   });
 });
 

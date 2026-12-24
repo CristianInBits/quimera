@@ -41,7 +41,7 @@ describe('La carrera en cinta en el editor', () => {
     expect(estilo(distancia)).toMatchObject({ flexBasis: anchoEnFila(1) });
     expect(estilo(tiempo)).toMatchObject({ flexBasis: anchoEnFila(1) });
     expect(screen.getByLabelText('Distancia de la carrera en cinta, en kilómetros').props.value).toBe('1,5');
-    expect(screen.getByRole('button', { name: 'Descansos de la carrera en cinta: sin apuntar' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Descansos de la carrera en cinta: nada previsto' })).toBeOnTheScreen();
   });
 
   it('la distancia y los minutos caben uno al lado del otro en un móvil de 390, y en uno de 360 se apilan', async () => {

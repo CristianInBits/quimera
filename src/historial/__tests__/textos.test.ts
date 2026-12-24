@@ -1,5 +1,6 @@
 import type { Serie } from '@/datos/entrenos';
 import {
+  fraseDeLoDescansado,
   partesDelTiempoGuardado,
   resumenDeSerieGuardada,
   resumenDelContenido,
@@ -44,6 +45,7 @@ describe('Los textos de lo guardado', () => {
     expect(textoDelDescansoGuardado(0)).toBe('sin parar');
     expect(textoDelDescansoGuardado(90_000)).toBe('1:30');
     expect(textoDelDescansoGuardado(90_500)).toBe('1:30,5');
+    expect([0, 102_000, 90_500].map(fraseDeLoDescansado)).toEqual(['No descansaste.', 'Descansaste 1:42.', 'Descansaste 1:30,5.']);
     expect(textoDelTiempoGuardado(720_000)).toBe('12 minutos');
     expect(textoDelTiempoGuardado(60_000)).toBe('1 minuto');
     expect(textoDelTiempoGuardado(2_730_000)).toBe('45:30');

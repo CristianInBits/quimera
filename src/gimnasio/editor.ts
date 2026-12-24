@@ -1,6 +1,6 @@
 import type { Medida } from '@/datos/catalogo';
 import type { Ejercicio } from '@/datos/ejercicios';
-import { huellaDelEntreno, type Bloque, type Entreno, type EntrenoGuardado, type Serie } from '@/datos/entrenos';
+import { descansoMedido, huellaDelEntreno, type Bloque, type Entreno, type EntrenoGuardado, type Serie } from '@/datos/entrenos';
 import { esFecha, fechaLocal, horaLocal } from '@/datos/fechas';
 import { gramosATexto, metrosATexto, textoAGramos, textoAMetros } from '@/datos/unidades';
 
@@ -23,6 +23,17 @@ export type SerieEnEdicion = {
   hecha: number | null;
 };
 
+/** Una vuelta: una serie de cada ejercicio del bloque, en su orden, y lo que se descansó detrás. */
+export type VueltaEnEdicion = {
+  /** series[c] es la del ejercicio c. En un ejercicio suelto hay una sola. */
+  series: SerieEnEdicion[];
+  /**
+   * Los segundos que se descansó de verdad detrás de la vuelta, o '' si vale lo
+   * previsto, que es lo escrito en los descansos del bloque (descansoPrevisto).
+   */
+  descansoDeVerdad: string;
+};
+
 /**
  * Uno o más ejercicios con sus vueltas. Con uno, cada vuelta es una serie. Con
  * dos o más es una superserie: cada vuelta lleva una serie de cada ejercicio,
@@ -32,8 +43,7 @@ export type BloqueDeEjercicios = {
   tipo: 'ejercicios';
   id: string;
   ejercicioIds: string[];
-  /** vueltas[v][c] es la serie del ejercicio c en la vuelta v. */
-  vueltas: SerieEnEdicion[][];
+  vueltas: VueltaEnEdicion[];
   /** Los segundos de descanso entre series, o entre vueltas en una superserie, o '' si no se apuntan. */
   descansoEntreSeries: string;
   /** Los segundos de descanso hasta el bloque siguiente, o ''. */
@@ -59,10 +69,11 @@ export type BloqueEnEdicion = BloqueDeEjercicios | BloqueDeCarrera;
 
 export type EntrenoEnEdicion = {
   /**
-   * La forma del borrador. Los de la forma 1, de antes de las superseries, se
-   * convierten al leerlos; uno de una forma desconocida se aparta.
+   * La forma del borrador. Los de la forma 1, de antes de las superseries, y los
+   * de la 2, de antes del descanso de cada serie, se convierten al leerlos; uno
+   * de una forma desconocida se aparta.
    */
-  formato: 2;
+  formato: 3;
   id: string;
   /** El sello del entreno guardado que se corrige, o null si es nuevo. */
   selloLeido: number | null;
@@ -146,7 +157,7 @@ const MAXIMO_MEDIDO_MS = 4 * 3_600_000;
 
 export function entrenoNuevo(nuevoId: () => string, ahora: Date): EntrenoEnEdicion {
   return {
-    formato: 2,
+    formato: 3,
     id: nuevoId(),
     selloLeido: null,
     fecha: fechaLocal(ahora),
@@ -162,6 +173,7 @@ export function entrenoNuevo(nuevoId: () => string, ahora: Date): EntrenoEnEdici
 }
 
 const serieVacia = (id: string): SerieEnEdicion => ({ id, repeticiones: '', peso: '', segundos: '', hecha: null });
+const vueltaDe = (series: SerieEnEdicion[]): VueltaEnEdicion => ({ series, descansoDeVerdad: '' });
 
 /**
  * Si todavía no se ha apuntado nada, el entreno empieza ahora: un editor que
@@ -194,7 +206,7 @@ export function anadirEjercicio(
     tipo: 'ejercicios',
     id: idDelBloque,
     ejercicioIds: [ejercicioId],
-    vueltas: [[serieVacia(idDeLaSerie)]],
+    vueltas: [vueltaDe([serieVacia(idDeLaSerie)])],
     descansoEntreSeries: '',
     descansoDespues: '',
   };
@@ -223,6 +235,21 @@ function cambiarEjercicios(
   return cambiarBloque(e, bloqueId, (bloque) => (bloque.tipo === 'ejercicios' ? cambio(bloque) : bloque));
 }
 
+/** Cambia la vuelta de una serie, que es la vuelta v de su bloque. */
+function cambiarLaVuelta(
+  e: EntrenoEnEdicion,
+  bloqueId: string,
+  serieId: string,
+  cambio: (vuelta: VueltaEnEdicion, v: number, bloque: BloqueDeEjercicios) => VueltaEnEdicion,
+): EntrenoEnEdicion {
+  return cambiarEjercicios(e, bloqueId, (bloque) => ({
+    ...bloque,
+    vueltas: bloque.vueltas.map((vuelta, v) =>
+      vuelta.series.some((serie) => serie.id === serieId) ? cambio(vuelta, v, bloque) : vuelta,
+    ),
+  }));
+}
+
 /** Cambia una serie. Su anterior es la del mismo ejercicio en la vuelta de antes. */
 function cambiarLaSerie(
   e: EntrenoEnEdicion,
@@ -230,11 +257,9 @@ function cambiarLaSerie(
   serieId: string,
   cambio: (serie: SerieEnEdicion, anterior: SerieEnEdicion | undefined) => SerieEnEdicion,
 ): EntrenoEnEdicion {
-  return cambiarEjercicios(e, bloqueId, (bloque) => ({
-    ...bloque,
-    vueltas: bloque.vueltas.map((vuelta, v) =>
-      vuelta.map((serie, c) => (serie.id === serieId ? cambio(serie, bloque.vueltas[v - 1]?.[c]) : serie)),
-    ),
+  return cambiarLaVuelta(e, bloqueId, serieId, (vuelta, v, bloque) => ({
+    ...vuelta,
+    series: vuelta.series.map((serie, c) => (serie.id === serieId ? cambio(serie, bloque.vueltas[v - 1]?.series[c]) : serie)),
   }));
 }
 
@@ -245,7 +270,7 @@ function cambiarLaSerie(
  */
 export function anadirVuelta(e: EntrenoEnEdicion, bloqueId: string, ids: string[]): EntrenoEnEdicion {
   return cambiarEjercicios(e, bloqueId, (bloque) =>
-    ids.length === bloque.ejercicioIds.length ? { ...bloque, vueltas: [...bloque.vueltas, ids.map((id) => serieVacia(id))] } : bloque,
+    ids.length === bloque.ejercicioIds.length ? { ...bloque, vueltas: [...bloque.vueltas, vueltaDe(ids.map(serieVacia))] } : bloque,
   );
 }
 
@@ -317,15 +342,30 @@ function pasoConDecimales(
   return nuevo === 0 ? '' : escribir(nuevo);
 }
 
-export function marcarHecha(e: EntrenoEnEdicion, bloqueId: string, serieId: string, cuando: number | null): EntrenoEnEdicion {
+export function marcarHecha(e: EntrenoEnEdicion, bloqueId: string, serieId: string, cuando: number): EntrenoEnEdicion {
   return cambiarLaSerie(e, bloqueId, serieId, (serie) => ({ ...serie, hecha: cuando }));
+}
+
+/**
+ * Quita la marca de hecha de una serie. Si era la única de su vuelta, se va con
+ * ella lo que se descansó detrás: una vuelta sin hacer no tiene descanso. En una
+ * superserie, mientras quede otro ejercicio marcado, la vuelta sigue hecha y su
+ * descanso se queda. Al corregir un entreno guardado se queda siempre, porque
+ * sus series no llevan marca.
+ */
+export function quitarMarca(e: EntrenoEnEdicion, bloqueId: string, serieId: string): EntrenoEnEdicion {
+  return cambiarLaVuelta(e, bloqueId, serieId, (vuelta) => {
+    const series = vuelta.series.map((serie) => (serie.id === serieId ? { ...serie, hecha: null } : serie));
+    const sigueHecha = e.selloLeido !== null || series.some((serie) => serie.hecha !== null);
+    return { series, descansoDeVerdad: sigueHecha ? vuelta.descansoDeVerdad : '' };
+  });
 }
 
 /** Quita la vuelta de una serie: en un ejercicio suelto, la serie; en una superserie, la vuelta entera. */
 export function quitarVuelta(e: EntrenoEnEdicion, bloqueId: string, serieId: string): EntrenoEnEdicion {
   return cambiarEjercicios(e, bloqueId, (bloque) => ({
     ...bloque,
-    vueltas: bloque.vueltas.filter((vuelta) => !vuelta.some((serie) => serie.id === serieId)),
+    vueltas: bloque.vueltas.filter((vuelta) => !vuelta.series.some((serie) => serie.id === serieId)),
   }));
 }
 
@@ -336,9 +376,11 @@ export function quitarBloque(e: EntrenoEnEdicion, bloqueId: string): EntrenoEnEd
 /**
  * Une un bloque de ejercicios con el siguiente en una superserie. Las vueltas
  * se emparejan por posición, con series vacías donde falten: enlazar no pierde
- * nada de lo escrito, y dos ejercicios que se van a encadenar rara vez llevan
- * las mismas series apuntadas. El descanso entre vueltas es el del primero, y
- * el de después, el del segundo, que es el que lleva al bloque siguiente.
+ * ninguna serie, y dos ejercicios que se van a encadenar rara vez llevan las
+ * mismas series apuntadas. El descanso entre vueltas es el del primero y, si no
+ * tiene, el del segundo; el de después es el del segundo, que es el que lleva al
+ * bloque siguiente. Lo que se descansó de verdad detrás de cada vuelta es lo del
+ * segundo, que ahora va justo antes, y si no tiene, lo del primero.
  */
 export function enlazar(e: EntrenoEnEdicion, bloqueId: string, nuevoId: () => string): EntrenoEnEdicion {
   const i = e.bloques.findIndex((bloque) => bloque.id === bloqueId);
@@ -353,10 +395,14 @@ export function enlazar(e: EntrenoEnEdicion, bloqueId: string, nuevoId: () => st
     tipo: 'ejercicios',
     id: primero.id,
     ejercicioIds: [...primero.ejercicioIds, ...segundo.ejercicioIds],
-    vueltas: Array.from({ length: cuantas }, (_, v) => [
-      ...(primero.vueltas[v] ?? vacias(primero)),
-      ...(segundo.vueltas[v] ?? vacias(segundo)),
-    ]),
+    vueltas: Array.from({ length: cuantas }, (_, v): VueltaEnEdicion => {
+      const una = primero.vueltas[v] ?? vueltaDe(vacias(primero));
+      const otra = segundo.vueltas[v] ?? vueltaDe(vacias(segundo));
+      return {
+        series: [...una.series, ...otra.series],
+        descansoDeVerdad: otra.descansoDeVerdad.trim() === '' ? una.descansoDeVerdad : otra.descansoDeVerdad,
+      };
+    }),
     descansoEntreSeries: primero.descansoEntreSeries.trim() === '' ? segundo.descansoEntreSeries : primero.descansoEntreSeries,
     descansoDespues: segundo.descansoDespues,
   };
@@ -364,13 +410,29 @@ export function enlazar(e: EntrenoEnEdicion, bloqueId: string, nuevoId: () => st
 }
 
 /**
+ * De qué ejercicio de una vuelta es lo que se descansó detrás de ella: del
+ * último hecho, que es el que va justo antes del descanso. Hecho es el que
+ * lleva la marca y, al corregir un entreno guardado, también el que tiene algo
+ * apuntado, porque sus series se hicieron aunque no la lleven. Si no hay
+ * ninguno hecho, es del último con algo apuntado.
+ */
+function deQuienEsElDescanso(vuelta: VueltaEnEdicion, corrigiendo: boolean): number {
+  const apuntado = vuelta.series.map((serie) => !serieVaciaDeDatos(serie));
+  const hecho = vuelta.series.map((serie, c) => serie.hecha !== null || (corrigiendo && apuntado[c]));
+  const ultimoHecho = hecho.lastIndexOf(true);
+  return Math.max(0, ultimoHecho === -1 ? apuntado.lastIndexOf(true) : ultimoHecho);
+}
+
+/**
  * Deshace una superserie en un bloque por ejercicio, cada uno con sus series y
  * sus identificadores: no se pierde nada de lo escrito. Las series vacías y sin
  * marcar del final de cada ejercicio se quitan, que suelen ser los huecos que
- * puso el enlace, pero cada uno conserva al menos una. Todos se quedan con el
- * descanso entre vueltas de la superserie, y el último, con el de después:
- * los descansos que había antes de enlazar no se recuerdan, y por eso enlazar
- * y separar se pueden deshacer desde el aviso.
+ * puso el enlace, menos la que lleve lo que se descansó, y cada uno conserva al
+ * menos una. Todos se quedan con el descanso entre vueltas de la superserie, y
+ * el último, con el de después: los descansos que había antes de enlazar no se
+ * recuerdan, y por eso enlazar y separar se pueden deshacer desde el aviso. Lo
+ * que se descansó de verdad detrás de cada vuelta es de uno solo
+ * (deQuienEsElDescanso).
  */
 export function separar(e: EntrenoEnEdicion, bloqueId: string, nuevoId: () => string): EntrenoEnEdicion {
   const i = e.bloques.findIndex((bloque) => bloque.id === bloqueId);
@@ -380,14 +442,19 @@ export function separar(e: EntrenoEnEdicion, bloqueId: string, nuevoId: () => st
   }
   const ultimo = superserie.ejercicioIds.length - 1;
   const partes = superserie.ejercicioIds.map((ejercicioId, c): BloqueDeEjercicios => {
-    const series = superserie.vueltas.map((vuelta) => vuelta[c]);
-    let cuantas = series.length;
-    while (cuantas > 1 && serieVaciaDeDatos(series[cuantas - 1]) && series[cuantas - 1].hecha === null) cuantas -= 1;
+    const vueltas = superserie.vueltas.map((vuelta): VueltaEnEdicion => ({
+      series: [vuelta.series[c]],
+      descansoDeVerdad: deQuienEsElDescanso(vuelta, e.selloLeido !== null) === c ? vuelta.descansoDeVerdad : '',
+    }));
+    const esUnHueco = ({ series: [serie], descansoDeVerdad }: VueltaEnEdicion) =>
+      serieVaciaDeDatos(serie) && serie.hecha === null && descansoDeVerdad.trim() === '';
+    let cuantas = vueltas.length;
+    while (cuantas > 1 && esUnHueco(vueltas[cuantas - 1])) cuantas -= 1;
     return {
       tipo: 'ejercicios',
       id: c === 0 ? superserie.id : nuevoId(),
       ejercicioIds: [ejercicioId],
-      vueltas: series.slice(0, cuantas).map((serie) => [serie]),
+      vueltas: vueltas.slice(0, cuantas),
       descansoEntreSeries: superserie.descansoEntreSeries,
       descansoDespues: c === ultimo ? superserie.descansoDespues : '',
     };
@@ -410,7 +477,17 @@ export function cambiarDescanso(
   });
 }
 
-/** Sube o baja un descanso quince segundos, sin bajar de cero. */
+/**
+ * Un descanso quince segundos arriba o abajo. Al bajar llega a 0, «sin parar»,
+ * y de 0, a vacío, que es no apuntar ninguno: no son lo mismo. Null si el texto
+ * no es un entero.
+ */
+function pasoDelDescanso(texto: string, sentido: 1 | -1): string | null {
+  const nuevo = pasoEntero(texto, PASO_DEL_DESCANSO, DESCANSO_MAXIMO_S, sentido);
+  return nuevo === '' && Number(texto) > 0 ? '0' : nuevo;
+}
+
+/** Sube o baja un descanso escrito quince segundos. */
 export function pasoDeDescanso(
   e: EntrenoEnEdicion,
   bloqueId: string,
@@ -426,8 +503,47 @@ export function pasoDeDescanso(
         : bloque.tipo === 'ejercicios'
           ? bloque.descansoEntreSeries
           : null;
-  const nuevo = actual === null ? null : pasoEntero(actual, PASO_DEL_DESCANSO, DESCANSO_MAXIMO_S, sentido);
+  const nuevo = actual === null ? null : pasoDelDescanso(actual, sentido);
   return nuevo === null ? e : cambiarDescanso(e, bloqueId, campo, nuevo);
+}
+
+/**
+ * Lo que está previsto descansar detrás de la vuelta v de un bloque, que es lo
+ * que vale si no se escribe lo que se descansó de verdad: lo de entre series o,
+ * detrás de la última vuelta de la lista, lo de antes del siguiente, que el
+ * último bloque no tiene. '' si no hay nada escrito.
+ */
+export function descansoPrevisto(bloque: BloqueDeEjercicios, v: number, ultimoBloque: boolean): string {
+  if (v < bloque.vueltas.length - 1) return bloque.descansoEntreSeries;
+  return ultimoBloque ? '' : bloque.descansoDespues;
+}
+
+/** Escribe lo que se descansó de verdad detrás de la vuelta de una serie. */
+export function cambiarDescansoDeVerdad(
+  e: EntrenoEnEdicion,
+  bloqueId: string,
+  serieId: string,
+  texto: string,
+): EntrenoEnEdicion {
+  return cambiarLaVuelta(e, bloqueId, serieId, (vuelta) => ({ ...vuelta, descansoDeVerdad: texto }));
+}
+
+/**
+ * Sube o baja quince segundos lo que se descansó de verdad. Vacío, parte de lo
+ * previsto, que es lo que vale. Al bajar se para en 0, «sin parar»: vaciarlo lo
+ * subiría otra vez a lo previsto.
+ */
+export function pasoDeDescansoDeVerdad(
+  e: EntrenoEnEdicion,
+  bloqueId: string,
+  serieId: string,
+  sentido: 1 | -1,
+): EntrenoEnEdicion {
+  const ultimoBloque = e.bloques[e.bloques.length - 1]?.id === bloqueId;
+  return cambiarLaVuelta(e, bloqueId, serieId, (vuelta, v, bloque) => {
+    const vale = vuelta.descansoDeVerdad.trim() === '' ? descansoPrevisto(bloque, v, ultimoBloque) : vuelta.descansoDeVerdad;
+    return { ...vuelta, descansoDeVerdad: pasoDelDescanso(vale, sentido) || vuelta.descansoDeVerdad };
+  });
 }
 
 export function cambiarCarrera(
@@ -473,7 +589,7 @@ export function cambiarEntreno(
  */
 export function minutosMedidos(e: EntrenoEnEdicion): number | null {
   const marcas = e.bloques
-    .flatMap((bloque) => (bloque.tipo === 'ejercicios' ? bloque.vueltas.flat() : []))
+    .flatMap((bloque) => (bloque.tipo === 'ejercicios' ? bloque.vueltas.flatMap((vuelta) => vuelta.series) : []))
     .map((serie) => serie.hecha)
     .filter((hecha): hecha is number => hecha !== null)
     .sort((a, b) => a - b);
@@ -499,7 +615,8 @@ function minutosDeCarrera(bloque: BloqueDeCarrera): number {
  */
 export function carrerasFueraDeLoMedido(e: EntrenoEnEdicion): number {
   const conMarca = e.bloques.map(
-    (bloque) => bloque.tipo === 'ejercicios' && bloque.vueltas.some((vuelta) => vuelta.some((serie) => serie.hecha !== null)),
+    (bloque) =>
+      bloque.tipo === 'ejercicios' && bloque.vueltas.some((vuelta) => vuelta.series.some((serie) => serie.hecha !== null)),
   );
   const primero = conMarca.indexOf(true);
   const ultimo = conMarca.lastIndexOf(true);
@@ -611,21 +728,22 @@ export type ResultadoDeValidar = { entreno: Entreno; errores?: undefined } | { e
 /**
  * El entreno listo para guardar, o la lista de lo que falta para poder
  * guardarlo, dicho para la persona. Las series vacías, las vueltas sin nada y
- * los bloques sin nada escrito se quedan fuera. Los avisos numeran las series
- * y las vueltas como la pantalla, contando también las vacías, y comprueban
- * los mismos límites que la base, para que nunca llegue a ella un dato que
- * vaya a rechazar.
+ * los bloques sin nada escrito se quedan fuera, menos una serie marcada como
+ * hecha y sin números, que se hizo y por eso se pide completarla. Los avisos
+ * numeran las series y las vueltas como la pantalla, contando también las
+ * vacías, y comprueban los mismos límites que la base, para que nunca llegue a
+ * ella un dato que vaya a rechazar.
  *
  * Los descansos van en la serie que los tiene detrás: entre los ejercicios de
- * una vuelta de una superserie no se para (0), detrás de cada vuelta va el
- * descanso entre series, y detrás de la última, ninguno, porque el que lleva
- * al bloque siguiente es del bloque. El último bloque no tiene descanso de
- * después: la pantalla no lo enseña.
+ * una vuelta de una superserie no se para (0), y detrás de cada vuelta va el de
+ * entre series. Detrás de la última vuelta que se guarda, el que vale va en el
+ * bloque, porque es el que lleva al siguiente; su serie solo lleva el escrito
+ * entre series, que en un ejercicio de una sola serie no tiene otro sitio donde
+ * guardarse. Detrás del último bloque no hay ninguno escrito: la pantalla no lo
+ * enseña.
  *
- * El editor aún no mide ningún descanso, así que el que vale es siempre el
- * escrito, y los dos se guardan iguales. Solo se separan detrás de la última
- * vuelta: el escrito lleva ahí también el de entre series, porque en un
- * ejercicio de una sola serie no hay otro sitio donde guardarlo.
+ * El que vale es el que se descansó de verdad, si se apuntó, y si no, el
+ * escrito.
  */
 export function validar(
   e: EntrenoEnEdicion,
@@ -633,14 +751,16 @@ export function validar(
   hoy: string,
 ): ResultadoDeValidar {
   const errores: string[] = [];
-  const bloques: Bloque[] = [];
+  /** Cada bloque que se guarda, y lo que se descansó de verdad detrás de él, o null si no se apuntó. */
+  const guardados: { bloque: Bloque; descansadoMs: number | null }[] = [];
+  let hechasSinNumeros = 0;
   const nombresDeBloques = nombresDeLosBloques(e, ejercicios);
 
   e.bloques.forEach((bloque, b) => {
     const ultimo = b === e.bloques.length - 1;
     if (bloque.tipo === 'carrera') {
       const leido = leerCarrera(bloque, nombresDeBloques[b].alEmpezar, ultimo, errores);
-      if (leido !== null) bloques.push(leido);
+      if (leido !== null) guardados.push({ bloque: leido, descansadoMs: null });
       return;
     }
 
@@ -658,20 +778,24 @@ export function validar(
     // El orden es el sitio del ejercicio en la vuelta, aunque en una vuelta falte
     // la serie de antes. Un ejercicio sin nada en todo el bloque no ocupa sitio,
     // igual que una vuelta vacía no cuenta: así, al corregir, vuelve igual.
-    const conAlgo = bloque.ejercicioIds.map((_, c) => bloque.vueltas.some((vuelta) => !serieVaciaDeDatos(vuelta[c])));
+    const conAlgo = bloque.ejercicioIds.map((_, c) => bloque.vueltas.some((vuelta) => !serieVaciaDeDatos(vuelta.series[c])));
     const ordenDe = (c: number) => conAlgo.slice(0, c + 1).filter(Boolean).length;
     const series: Serie[] = [];
-    let ronda = 0;
+    /** Lo que se descansó de verdad detrás de cada vuelta que se guarda, o null si no se apuntó. */
+    const descansados: (number | null)[] = [];
     bloque.vueltas.forEach((vuelta, v) => {
-      if (vuelta.every(serieVaciaDeDatos)) return;
-      ronda += 1;
-      vuelta.forEach((serie, c) => {
-        if (serieVaciaDeDatos(serie)) return;
-        const donde = `${cuales[c]}, ${superserie ? 'vuelta' : 'serie'} ${v + 1}`;
-        const medido = leerSerie(serie, ejercicios.get(bloque.ejercicioIds[c]), nombres[c], donde, errores);
+      const donde = (c: number) => `${cuales[c]}, ${superserie ? 'vuelta' : 'serie'} ${v + 1}`;
+      vuelta.series.forEach((serie, c) => {
+        if (serieVaciaDeDatos(serie)) {
+          if (serie.hecha === null) return;
+          hechasSinNumeros += 1;
+          errores.push(`${donde(c)}: está marcada como hecha, pero no tiene números. Escríbelos o quita la marca.`);
+          return;
+        }
+        const medido = leerSerie(serie, ejercicios.get(bloque.ejercicioIds[c]), nombres[c], donde(c), errores);
         series.push({
           id: serie.id,
-          ronda,
+          ronda: descansados.length + 1,
           orden: ordenDe(c),
           ejercicioId: bloque.ejercicioIds[c],
           ...medido,
@@ -681,30 +805,38 @@ export function validar(
           descansoEscritoMs: null,
         });
       });
+      if (vuelta.series.every(serieVaciaDeDatos)) return;
+      // Su campo sale en la última serie de la vuelta, y el aviso la nombra a ella.
+      const despuesDeLaVuelta = `${donde(vuelta.series.length - 1)}: el descanso de después`;
+      descansados.push(leerDescanso(vuelta.descansoDeVerdad, despuesDeLaVuelta, errores));
     });
-    if (ronda > 1000) errores.push(`${delBloque}: no caben más de 1000 ${superserie ? 'vueltas' : 'series'}.`);
+    if (descansados.length > 1000) errores.push(`${delBloque}: no caben más de 1000 ${superserie ? 'vueltas' : 'series'}.`);
     if (series.length > 0) {
-      bloques.push({
-        id: bloque.id,
-        metrosCorridos: null,
-        tiempoMs: null,
-        descansoMs: despues,
-        descansoEscritoMs: despues,
-        series: series.map((serie, i) => {
-          const escrito = series[i + 1]?.ronda === serie.ronda ? 0 : entre;
-          return { ...serie, descansoMs: i === series.length - 1 ? null : escrito, descansoEscritoMs: escrito };
-        }),
+      const descansadoMs = descansados[descansados.length - 1];
+      guardados.push({
+        bloque: {
+          id: bloque.id,
+          metrosCorridos: null,
+          tiempoMs: null,
+          descansoMs: descansadoMs ?? despues,
+          descansoEscritoMs: despues,
+          series: series.map((serie, i) => {
+            if (i === series.length - 1) return { ...serie, descansoMs: null, descansoEscritoMs: entre };
+            if (series[i + 1].ronda === serie.ronda) return { ...serie, descansoMs: 0, descansoEscritoMs: 0 };
+            return { ...serie, descansoMs: descansados[serie.ronda - 1] ?? entre, descansoEscritoMs: entre };
+          }),
+        },
+        descansadoMs,
       });
     }
   });
 
-  // Detrás del último bloque que se guarda no hay bloque siguiente.
-  const ultimoGuardado = bloques[bloques.length - 1];
-  if (ultimoGuardado !== undefined) {
-    bloques[bloques.length - 1] = { ...ultimoGuardado, descansoMs: null, descansoEscritoMs: null };
-  }
+  // Detrás del último bloque que se guarda no hay otro: de lo previsto no queda nada.
+  const bloques = guardados.map(({ bloque, descansadoMs }, i) =>
+    i === guardados.length - 1 ? { ...bloque, descansoMs: descansadoMs, descansoEscritoMs: null } : bloque,
+  );
 
-  if (bloques.length === 0) errores.push('Apunta al menos una serie o una carrera.');
+  if (bloques.length === 0 && hechasSinNumeros === 0) errores.push('Apunta al menos una serie o una carrera.');
   if (bloques.length > 1000) errores.push('No caben más de 1000 ejercicios y carreras en un entreno.');
   if (e.fecha < '2000-01-01') errores.push('La fecha es anterior al año 2000.');
   if (e.fecha > hoy) errores.push('La fecha es de un día que todavía no ha llegado.');
@@ -864,14 +996,14 @@ const esNumeroONulo = (x: unknown): x is number | null => x === null || (typeof 
 const esObjeto = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
 /**
- * Un borrador guardado, de la forma de ahora o de la 1, que se convierte. Se
- * reconstruye campo a campo en vez de fiarse del JSON: lo que no casa lo
- * descarta entero, para no abrir el editor con un entreno a medio leer.
+ * Un borrador guardado, de la forma de ahora o de las dos de antes, que se
+ * convierten. Se reconstruye campo a campo en vez de fiarse del JSON: lo que no
+ * casa lo descarta entero, para no abrir el editor con un entreno a medio leer.
  */
 export function leerBorrador(valor: unknown): EntrenoEnEdicion | null {
   if (!esObjeto(valor)) return null;
   const b = valor;
-  if (b.formato !== 1 && b.formato !== 2) return null;
+  if (b.formato !== 1 && b.formato !== 2 && b.formato !== 3) return null;
   if (!esTexto(b.id) || !esNumeroONulo(b.selloLeido) || !esTexto(b.fecha) || !esFecha(b.fecha)) return null;
   if (!(b.hora === null || (esTexto(b.hora) && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(b.hora)))) return null;
   if (!esTexto(b.minutos) || !esTexto(b.notas) || !esNumeroONulo(b.esfuerzo)) return null;
@@ -889,12 +1021,12 @@ export function leerBorrador(valor: unknown): EntrenoEnEdicion | null {
   const huellaLeida = esTexto(b.huellaLeida) ? b.huellaLeida : null;
   const bloques: BloqueEnEdicion[] = [];
   for (const crudo of b.bloques) {
-    const bloque = b.formato === 1 ? bloqueDeLaForma1(crudo) : bloqueDeLaForma2(crudo);
+    const bloque = b.formato === 1 ? bloqueDeLaForma1(crudo) : bloqueGuardado(crudo, b.formato);
     if (bloque === null) return null;
     bloques.push(bloque);
   }
   return {
-    formato: 2,
+    formato: 3,
     id: b.id,
     selloLeido: b.selloLeido,
     fecha: b.fecha,
@@ -920,11 +1052,14 @@ export function comoEntrenoNuevo(e: EntrenoEnEdicion, nuevoId: () => string): En
     id: nuevoId(),
     selloLeido: null,
     huellaLeida: null,
-    bloques: e.bloques.map((bloque): BloqueEnEdicion =>
-      bloque.tipo === 'carrera'
-        ? { ...bloque, id: nuevoId() }
-        : { ...bloque, id: nuevoId(), vueltas: bloque.vueltas.map((vuelta) => vuelta.map((serie) => ({ ...serie, id: nuevoId() }))) },
-    ),
+    bloques: e.bloques.map((bloque): BloqueEnEdicion => {
+      if (bloque.tipo === 'carrera') return { ...bloque, id: nuevoId() };
+      const vueltas = bloque.vueltas.map((vuelta) => ({
+        ...vuelta,
+        series: vuelta.series.map((serie) => ({ ...serie, id: nuevoId() })),
+      }));
+      return { ...bloque, id: nuevoId(), vueltas };
+    }),
   };
 }
 
@@ -938,13 +1073,13 @@ function segundosExactos(ms: number | null): string | null {
  * Un entreno de gimnasio guardado, en el editor para corregirlo, o null si
  * tiene algo que el editor no sabe enseñar sin perderlo al guardar: otra
  * disciplina, medidas que el gimnasio no apunta (distancia o calorías en una
- * serie), tiempos con fracciones de segundo, o de minuto en una carrera,
- * descansos que no siguen la forma del editor (el mismo descanso detrás de
- * cada vuelta, sin parar dentro de ella y ninguno detrás de la última) o que
- * se midieron y no son los escritos, o vueltas que no van seguidas desde la 1.
- * Todo lo que guarda este editor se puede corregir, también lo que guardaba
- * antes de la migración 2, cuando el descanso escrito no iba detrás de la
- * última vuelta. Las series no llevan su marca de hecha, que no se guarda, y
+ * serie), tiempos o descansos con fracciones de segundo, o de minuto en una
+ * carrera, descansos que no siguen la forma del editor (el mismo escrito detrás
+ * de cada vuelta, sin parar dentro de ella y, detrás de la última, el que vale
+ * en el bloque), uno medido detrás de una carrera, o vueltas que no van seguidas
+ * desde la 1. Todo lo que guarda este editor se puede corregir, también lo que
+ * guardaba antes de la migración 2, cuando el descanso escrito no iba detrás de
+ * la última vuelta. Las series no llevan su marca de hecha, que no se guarda, y
  * los huecos de una superserie salen vacíos. Si un sitio de la vuelta no tiene
  * ninguna serie en todo el bloque, como lo guardaba el editor del commit 2b
  * con un ejercicio vacío en una superserie, ese ejercicio no vuelve y los
@@ -956,15 +1091,18 @@ export function paraCorregir(guardado: EntrenoGuardado, nuevoId: () => string): 
   }
   const bloques: BloqueEnEdicion[] = [];
   for (const [i, bloque] of guardado.bloques.entries()) {
-    const despues = segundosExactos(bloque.descansoMs);
-    // El editor no enseña el descanso de después del último bloque, y no lo
-    // guarda. Tampoco sabe enseñar uno medido, que no es el escrito.
-    const enElUltimo = i === guardado.bloques.length - 1 && bloque.descansoMs !== null;
-    if (despues === null || enElUltimo || bloque.descansoEscritoMs !== bloque.descansoMs) {
+    const despues = segundosExactos(bloque.descansoEscritoMs);
+    const descansado = segundosExactos(descansoMedido(bloque));
+    // El editor no enseña el descanso escrito de después del último bloque, y no
+    // lo guarda; y con uno escrito, siempre hay uno que vale.
+    const escritoEnElUltimo = i === guardado.bloques.length - 1 && bloque.descansoEscritoMs !== null;
+    const escritoSinElQueVale = bloque.descansoEscritoMs !== null && bloque.descansoMs === null;
+    if (despues === null || descansado === null || escritoEnElUltimo || escritoSinElQueVale) {
       return null;
     }
     if (bloque.metrosCorridos !== null) {
-      if (bloque.series.length > 0 || (bloque.tiempoMs !== null && bloque.tiempoMs % 60_000 !== 0)) {
+      // Detrás de una carrera, el editor no enseña lo que se descansó de verdad.
+      if (bloque.series.length > 0 || descansado !== '' || (bloque.tiempoMs !== null && bloque.tiempoMs % 60_000 !== 0)) {
         return null;
       }
       bloques.push({
@@ -976,7 +1114,7 @@ export function paraCorregir(guardado: EntrenoGuardado, nuevoId: () => string): 
       });
       continue;
     }
-    const deEjercicios = ejerciciosParaCorregir(bloque, despues, nuevoId);
+    const deEjercicios = ejerciciosParaCorregir(bloque, { despues, descansado }, nuevoId);
     if (deEjercicios === null) {
       return null;
     }
@@ -984,7 +1122,7 @@ export function paraCorregir(guardado: EntrenoGuardado, nuevoId: () => string): 
   }
   const minutos = String(Math.max(1, Math.round(guardado.duracionMs / 60_000)));
   return {
-    formato: 2,
+    formato: 3,
     id: guardado.id,
     selloLeido: guardado.modificado,
     fecha: guardado.fecha,
@@ -999,7 +1137,12 @@ export function paraCorregir(guardado: EntrenoGuardado, nuevoId: () => string): 
   };
 }
 
-function ejerciciosParaCorregir(bloque: Bloque, despues: string, nuevoId: () => string): BloqueDeEjercicios | null {
+/** Un bloque de ejercicios, para corregirlo. «despues» y «descansado» son el escrito y el medido de detrás del bloque. */
+function ejerciciosParaCorregir(
+  bloque: Bloque,
+  { despues, descansado }: { despues: string; descansado: string },
+  nuevoId: () => string,
+): BloqueDeEjercicios | null {
   if (bloque.tiempoMs !== null || bloque.series.length === 0) {
     return null;
   }
@@ -1017,38 +1160,48 @@ function ejerciciosParaCorregir(bloque: Bloque, despues: string, nuevoId: () => 
   if (!rondas.every((ronda, i) => ronda === i + 1)) {
     return null;
   }
-  const vueltas: SerieEnEdicion[][] = [];
+  const vueltas: VueltaEnEdicion[] = [];
   for (const ronda of rondas) {
-    const vuelta: SerieEnEdicion[] = [];
+    const series: SerieEnEdicion[] = [];
+    // Lo que se descansó de verdad detrás de una vuelta va en su última serie y, detrás de la última
+    // vuelta, en el bloque.
+    let descansoDeVerdad: string | null = descansado;
     for (const columna of columnas) {
       const serie = ordenadas.find((s) => s.ronda === ronda && s.orden === columna.orden);
       if (serie === undefined) {
-        vuelta.push(serieVacia(nuevoId()));
+        series.push(serieVacia(nuevoId()));
         continue;
       }
       if (serie.distanciaM !== null || serie.calorias !== null || (serie.tiempoMs !== null && serie.tiempoMs % 1000 !== 0)) {
         return null;
       }
-      vuelta.push({
+      series.push({
         id: serie.id,
         repeticiones: serie.repeticiones === null ? '' : String(serie.repeticiones),
         peso: serie.pesoG === null ? '' : gramosATexto(serie.pesoG),
         segundos: serie.tiempoMs === null ? '' : String(serie.tiempoMs / 1000),
         hecha: null,
       });
+      if (ronda < rondas.length) descansoDeVerdad = segundosExactos(descansoMedido(serie));
     }
-    vueltas.push(vuelta);
+    if (descansoDeVerdad === null) {
+      return null;
+    }
+    vueltas.push({ series, descansoDeVerdad });
   }
-  // Los descansos tienen que ser los que escribe validar: 0 entre los ejercicios de una vuelta,
-  // el mismo detrás de cada vuelta y ninguno detrás de la última, donde solo va el escrito. El de
-  // la última vuelta falta en los entrenos de antes de la migración 2: con una sola vuelta, se perdió.
+  // Los descansos tienen que ser los que escribe validar: 0 entre los ejercicios de una vuelta, el
+  // mismo escrito detrás de cada una, con el que vale en todas menos en la última, y en esa ninguno,
+  // porque va en el bloque. El escrito de la última vuelta falta en los entrenos de antes de la
+  // migración 2: con una sola vuelta, se perdió.
   const finDeVuelta = (i: number) => ordenadas[i + 1]?.ronda !== ordenadas[i].ronda;
   const entreMs = ordenadas.find((_, i) => finDeVuelta(i))?.descansoEscritoMs ?? null;
   const entre = segundosExactos(entreMs);
   const comoElEditor = ordenadas.every((serie, i) => {
-    const escrito = finDeVuelta(i) ? entreMs : 0;
-    if (i < ordenadas.length - 1) return serie.descansoMs === escrito && serie.descansoEscritoMs === escrito;
-    return serie.descansoMs === null && (serie.descansoEscritoMs === escrito || serie.descansoEscritoMs === null);
+    if (i === ordenadas.length - 1) {
+      return serie.descansoMs === null && (serie.descansoEscritoMs === entreMs || serie.descansoEscritoMs === null);
+    }
+    if (!finDeVuelta(i)) return serie.descansoMs === 0 && serie.descansoEscritoMs === 0;
+    return serie.descansoEscritoMs === entreMs && (entreMs === null || serie.descansoMs !== null);
   });
   if (entre === null || !comoElEditor) {
     return null;
@@ -1083,13 +1236,25 @@ function bloqueDeLaForma1(crudo: unknown): BloqueDeEjercicios | null {
     tipo: 'ejercicios',
     id: crudo.id,
     ejercicioIds: [crudo.ejercicioId],
-    vueltas: series.map((serie) => [serie]),
+    vueltas: series.map((serie) => vueltaDe([serie])),
     descansoEntreSeries: '',
     descansoDespues: '',
   };
 }
 
-function bloqueDeLaForma2(crudo: unknown): BloqueEnEdicion | null {
+/**
+ * Una vuelta de un borrador, con una serie de cada ejercicio, ni una más ni una
+ * menos. En la forma 2 era solo la lista de sus series, sin su descanso.
+ */
+function vueltaGuardada(cruda: unknown, forma: 2 | 3, ejercicios: number): VueltaEnEdicion | null {
+  const { series: crudas, descansoDeVerdad } = forma === 2 ? { series: cruda, descansoDeVerdad: '' } : esObjeto(cruda) ? cruda : {};
+  if (!Array.isArray(crudas) || crudas.length !== ejercicios || !esTexto(descansoDeVerdad)) return null;
+  const series = seriesGuardadas(crudas);
+  return series === null ? null : { series, descansoDeVerdad };
+}
+
+/** Un bloque de la forma 2 o de la 3, que solo se diferencian en sus vueltas. */
+function bloqueGuardado(crudo: unknown, forma: 2 | 3): BloqueEnEdicion | null {
   if (!esObjeto(crudo) || !esTexto(crudo.id) || !esTexto(crudo.descansoDespues)) return null;
   if (crudo.tipo === 'carrera') {
     if (!esTexto(crudo.kilometros) || !esTexto(crudo.minutos)) return null;
@@ -1099,11 +1264,9 @@ function bloqueDeLaForma2(crudo: unknown): BloqueEnEdicion | null {
   if (!Array.isArray(crudo.ejercicioIds) || !Array.isArray(crudo.vueltas)) return null;
   const ejercicioIds = crudo.ejercicioIds.filter(esTexto);
   if (ejercicioIds.length === 0 || ejercicioIds.length !== crudo.ejercicioIds.length) return null;
-  const vueltas: SerieEnEdicion[][] = [];
+  const vueltas: VueltaEnEdicion[] = [];
   for (const cruda of crudo.vueltas) {
-    // Cada vuelta lleva una serie de cada ejercicio, ni una más ni una menos.
-    if (!Array.isArray(cruda) || cruda.length !== ejercicioIds.length) return null;
-    const vuelta = seriesGuardadas(cruda);
+    const vuelta = vueltaGuardada(cruda, forma, ejercicioIds.length);
     if (vuelta === null) return null;
     vueltas.push(vuelta);
   }

@@ -171,7 +171,7 @@ const borradores = () =>
 /** Deja un entreno nuevo a medias en el móvil, como si se hubiera empezado a apuntar. */
 async function entrenoNuevoAMedias() {
   const borrador = {
-    formato: 2,
+    formato: 3,
     id: '019a6e8c-0000-7000-8000-0000000000aa',
     selloLeido: null,
     fecha: hoy(),
@@ -534,6 +534,45 @@ describe('El historial y el detalle de un entreno', () => {
     expect(mockBase.mirar('SELECT duracion_ms FROM entreno')).toEqual([{ duracion_ms: 45 * 60_000 + 30_000 }]);
     expect(screen.getByText('45:30')).toBeOnTheScreen();
     expect(borradores()).toEqual([]);
+  });
+
+  it('lo que se descansó de verdad se ve en cada serie, y al corregir se cambia o se borra', async () => {
+    const entreno = deHoy();
+    const [cinta, superserie, plancha] = entreno.bloques;
+    entreno.bloques = [
+      cinta,
+      { ...superserie, series: superserie.series.map((s) => (s.ronda === 1 && s.orden === 2 ? { ...s, descansoMs: 102_000 } : s)) },
+      { ...plancha, descansoMs: 45_000 },
+    ];
+    await guardar(entreno);
+    const app = await abrirElDeHoy();
+    expect(screen.getByLabelText('Vuelta 1, Remo con barra: 50 kg × 10. Descansaste 1:42.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Vuelta 2, Remo con barra: 50 kg × 10')).toBeOnTheScreen();
+    expect(screen.getByText('Previsto: 1:30 entre vueltas · 1:00 antes del siguiente')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Serie 1: 1:00. Descansaste 0:45.')).toBeOnTheScreen();
+    // La carrera sigue como estaba: su descanso no se mide.
+    expect(screen.getByText('Descanso: 2:00 antes del siguiente')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText('Corregir'));
+    await fireEvent.press(await screen.findByLabelText('Vuelta 1, Remo con barra: 50 kg × 10'));
+    expect(screen.getByLabelText('Descanso después de la vuelta 1, en segundos').props.value).toBe('102');
+    // Vacío, vuelve a valer lo previsto.
+    await fireEvent.changeText(screen.getByLabelText('Descanso después de la vuelta 1, en segundos'), '');
+    expect(screen.getByText('Vale lo previsto: 1:30.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Vuelta 2, Remo con barra: 50 kg × 10'));
+    expect(screen.getByText('Vale lo previsto: 1:00.')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Descanso después de la vuelta 2, en segundos'), '75');
+    await fireEvent.press(screen.getByText('Guardar los cambios'));
+
+    await waitFor(() => expect(app.getPathname()).toBe(`/entreno/${entreno.id}`));
+    expect(await screen.findByLabelText('Vuelta 2, Remo con barra: 50 kg × 10. Descansaste 1:15.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Vuelta 1, Remo con barra: 50 kg × 10')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Serie 1: 1:00. Descansaste 0:45.')).toBeOnTheScreen();
+    expect(mockBase.mirar('SELECT orden, descanso_ms AS vale, descanso_escrito_ms AS escrito FROM bloque ORDER BY orden')).toEqual([
+      { orden: 1, vale: 120_000, escrito: 120_000 },
+      { orden: 2, vale: 75_000, escrito: 60_000 },
+      { orden: 3, vale: 45_000, escrito: null },
+    ]);
   });
 
   it('en el iPhone con Liquid Glass, la cabecera del detalle y la del editor al corregir van opacas, sobre el fondo', async () => {

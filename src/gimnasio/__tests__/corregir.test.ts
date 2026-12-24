@@ -8,6 +8,7 @@ import {
   anadirVuelta,
   cambiarCarrera,
   cambiarDescanso,
+  cambiarDescansoDeVerdad,
   cambiarEntreno,
   cambiarSerie,
   claveDeCorreccion,
@@ -47,11 +48,15 @@ describe('Corregir un entreno guardado', () => {
     if (resultado.errores) throw new Error(resultado.errores.join(' '));
     return resultado.entreno;
   };
+  /** Lo que se descansó de verdad detrás de cada vuelta, en cada bloque de ejercicios. */
+  const deVerdad = (e: EntrenoEnEdicion): string[][] =>
+    e.bloques.flatMap((bloque) => (bloque.tipo === 'ejercicios' ? [bloque.vueltas.map((vuelta) => vuelta.descansoDeVerdad)] : []));
 
   /**
    * Un entreno como los que apunta el editor: una carrera en cinta con su
    * descanso, una superserie de press banca y remo con una vuelta a medias y
-   * sus descansos, y una plancha al final.
+   * sus descansos, los escritos y el de verdad de la primera vuelta, y una
+   * plancha al final, con el suyo de verdad.
    */
   function completo(): EntrenoEnEdicion {
     const cinta = nuevoId();
@@ -73,9 +78,11 @@ describe('Corregir un entreno guardado', () => {
     e = cambiarSerie(anadirEjercicio(e, 'remo-barra', remo, r1), remo, r1, { peso: '50', repeticiones: '10' });
     e = enlazar(e, press, nuevoId);
     e = cambiarDescanso(cambiarDescanso(e, press, 'descansoEntreSeries', '90'), press, 'descansoDespues', '60');
+    e = cambiarDescansoDeVerdad(e, press, r1, '102');
     const plancha = nuevoId();
     const s1 = nuevoId();
     e = cambiarSerie(anadirEjercicio(e, 'plancha', plancha, s1), plancha, s1, { segundos: '75' });
+    e = cambiarDescansoDeVerdad(e, plancha, s1, '45');
     return cambiarEntreno(e, { minutos: '50', esfuerzo: 8, notas: 'Con calor' });
   }
 
@@ -85,7 +92,7 @@ describe('Corregir un entreno guardado', () => {
     const enElEditor = paraCorregir(await leer(entreno.id), nuevoId);
 
     expect(enElEditor).toMatchObject({
-      formato: 2,
+      formato: 3,
       id: entreno.id,
       selloLeido: sello,
       fecha: '2026-11-12',
@@ -110,10 +117,11 @@ describe('Corregir un entreno guardado', () => {
     ]);
     // La vuelta a medias de la superserie vuelve con su hueco vacío.
     const superserie = enElEditor?.bloques[1];
-    expect(superserie?.tipo === 'ejercicios' && superserie.vueltas[1][1]).toMatchObject({ repeticiones: '', peso: '', segundos: '', hecha: null });
+    expect(superserie?.tipo === 'ejercicios' && superserie.vueltas[1].series[1]).toMatchObject({ repeticiones: '', peso: '', segundos: '', hecha: null });
 
     // Sin tocar nada, se guarda exactamente lo mismo.
     if (enElEditor === null) throw new Error('No se puede corregir.');
+    expect(deVerdad(enElEditor)).toEqual([['102', ''], ['45']]);
     expect(listo(enElEditor)).toEqual(entreno);
     await guardar(listo(enElEditor), T0 + 1000, sello);
     expect(await leer(entreno.id)).toEqual({ ...entreno, modificado: T0 + 1000 });
@@ -134,6 +142,7 @@ describe('Corregir un entreno guardado', () => {
     // Lo apuntado es lo mismo.
     const sinIds = (e: Entreno) => JSON.parse(JSON.stringify(e).replace(/"id":"[^"]*"/g, '"id":""'));
     expect(sinIds(listoNuevo)).toEqual(sinIds(entreno));
+    expect(deVerdad(nuevo)).toEqual([['102', ''], ['45']]);
     await guardar(listoNuevo, T0 + 1000, null);
     expect(db.mirar('SELECT COUNT(*) AS n FROM entreno')).toEqual([{ n: 2 }]);
   });
@@ -179,18 +188,20 @@ describe('Corregir un entreno guardado', () => {
       ['vueltas con un hueco', conSeries((serie) => ({ ronda: serie.ronda === 3 ? 4 : serie.ronda }))],
       ['descansos distintos entre series', conSeries((_, i) => (i === 1 ? { descansoMs: 120_000, descansoEscritoMs: 120_000 } : {}))],
       ['un descanso entre series con fracciones de segundo', conSeries((_, i) => ({ descansoMs: i < 2 ? 150_500 : null, descansoEscritoMs: 150_500 }))],
-      ['un descanso entre series que se midió y no es el escrito', conSeries((_, i) => (i === 1 ? { descansoMs: 164_000 } : {}))],
+      ['un descanso medido entre series con fracciones de segundo', conSeries((_, i) => (i === 1 ? { descansoMs: 164_500 } : {}))],
       ['un descanso escrito distinto en una de las series', conSeries((_, i) => (i === 1 ? { descansoEscritoMs: 120_000 } : {}))],
       ['un descanso entre series escrito y sin el de verdad', conSeries((_, i) => (i === 0 ? { descansoMs: null } : {}))],
-      ['un descanso entre series de verdad y sin el escrito', conSeries(() => ({ descansoEscritoMs: null }))],
       ['un descanso detrás de la última vuelta', conSeries(() => ({ descansoMs: 150_000 }))],
       ['otro descanso escrito detrás de la última vuelta', conSeries((_, i) => (i === 2 ? { descansoEscritoMs: 120_000 } : {}))],
       ['«sin parar» escrito solo detrás de la última vuelta', conSeries((_, i) => (i === 2 ? { descansoEscritoMs: 0 } : {}))],
       ['un descanso de después en el último bloque', { ...base, bloques: [cinta, { ...press, descansoMs: 60_000, descansoEscritoMs: 60_000 }] }],
       ['un descanso de después escrito en el último bloque', { ...base, bloques: [cinta, { ...press, descansoEscritoMs: 60_000 }] }],
+      ['un descanso medido detrás del último bloque con fracciones de segundo', { ...base, bloques: [cinta, { ...press, descansoMs: 97_500 }] }],
+      ['un descanso medido detrás de la última carrera', { ...base, bloques: [press, { ...cinta, descansoEscritoMs: null }] }],
+      ['un descanso escrito entre bloques y sin el que vale', { ...base, bloques: [{ ...press, descansoEscritoMs: 60_000 }, { ...cinta, descansoMs: null, descansoEscritoMs: null }] }],
       ['un descanso entre bloques con fracciones de segundo', { ...base, bloques: [{ ...cinta, descansoMs: 120_500, descansoEscritoMs: 120_500 }, press] }],
-      ['un descanso entre bloques que se midió y no es el escrito', { ...base, bloques: [{ ...cinta, descansoMs: 131_000 }, press] }],
-      ['un descanso entre bloques de verdad y sin el escrito', { ...base, bloques: [{ ...cinta, descansoEscritoMs: null }, press] }],
+      ['un descanso medido detrás de una carrera', { ...base, bloques: [{ ...cinta, descansoMs: 131_000 }, press] }],
+      ['un descanso detrás de una carrera de verdad y sin el escrito', { ...base, bloques: [{ ...cinta, descansoEscritoMs: null }, press] }],
       ['un bloque de ejercicios con tiempo', { ...base, bloques: [cinta, { ...press, tiempoMs: 600_000 }] }],
       ['una carrera con fracciones de minuto', { ...base, bloques: [{ ...cinta, tiempoMs: 750_000 }, press] }],
       ['una carrera con series', { ...base, bloques: [{ ...cinta, series: [{ ...press.series[0], ronda: 1 }] }, { ...press, id: nuevoId() }] }],
@@ -228,6 +239,88 @@ describe('Corregir un entreno guardado', () => {
     bloques: [{ id: nuevoId(), metrosCorridos: null, tiempoMs: null, descansoMs: null, descansoEscritoMs: null, series }],
   });
 
+  /** Guarda un entreno, lo abre para corregirlo y comprueba que, sin tocar nada, se guarda igual. */
+  const idaYVuelta = async (entreno: Entreno): Promise<EntrenoEnEdicion> => {
+    await guardar(entreno);
+    const enElEditor = paraCorregir(await leer(entreno.id), nuevoId);
+    if (enElEditor === null) throw new Error('No se puede corregir.');
+    expect(listo(enElEditor)).toEqual(entreno);
+    return enElEditor;
+  };
+
+  it('lo que se descansó de verdad detrás de cada serie vuelve a su sitio, y lo guardado vuelve igual', async () => {
+    const entreno = conUnBloque([
+      serie(1, 1, 'press-banca', 102_000, 90_000),
+      serie(2, 1, 'press-banca', 90_000),
+      serie(3, 1, 'press-banca', 0, 90_000),
+      serie(4, 1, 'press-banca', null, 90_000),
+    ]);
+    const [press] = entreno.bloques;
+    // Lo medido detrás de la última serie va en el bloque, y el último no lleva ninguno escrito.
+    entreno.bloques = [
+      { ...press, descansoMs: 135_000, descansoEscritoMs: 120_000 },
+      { ...press, id: nuevoId(), series: [serie(1, 1, 'remo-barra', null, 90_000)], descansoMs: 45_000, descansoEscritoMs: null },
+    ];
+    const enElEditor = await idaYVuelta(entreno);
+    expect(enElEditor.bloques).toMatchObject([
+      { descansoEntreSeries: '90', descansoDespues: '120' },
+      { descansoEntreSeries: '90', descansoDespues: '' },
+    ]);
+    expect(deVerdad(enElEditor)).toEqual([['102', '', '0', '135'], ['45']]);
+  });
+
+  it('también sin ninguno escrito, y en una superserie detrás de cada vuelta', async () => {
+    const suelto = conUnBloque([
+      serie(1, 1, 'press-banca', 102_000, null),
+      serie(2, 1, 'press-banca', null),
+      serie(3, 1, 'press-banca', 95_000, null),
+      serie(4, 1, 'press-banca', null),
+    ]);
+    expect(deVerdad(await idaYVuelta(suelto))).toEqual([['102', '', '95', '']]);
+
+    // En la segunda vuelta falta el remo: el descanso va detrás del press.
+    const superserie = conUnBloque([
+      serie(1, 1, 'press-banca', 0),
+      serie(1, 2, 'remo-barra', 97_000, 90_000),
+      serie(2, 1, 'press-banca', 80_000, 90_000),
+      serie(3, 1, 'press-banca', 0),
+      serie(3, 2, 'remo-barra', null, 90_000),
+    ]);
+    superserie.bloques[0] = { ...superserie.bloques[0], descansoMs: 60_000 };
+    expect(deVerdad(await idaYVuelta(superserie))).toEqual([['97', '80', '60']]);
+  });
+
+  it('uno de verdad igual al escrito se guarda igual que sin apuntarlo, y vuelve vacío', async () => {
+    const entreno = conUnBloque([serie(1, 1, 'press-banca', 90_000), serie(2, 1, 'press-banca', null, 90_000)]);
+    const enElEditor = await idaYVuelta(entreno);
+    expect(deVerdad(enElEditor)).toEqual([['', '']]);
+    const [bloque] = enElEditor.bloques;
+    const apuntado = cambiarDescansoDeVerdad(enElEditor, bloque.id, entreno.bloques[0].series[0].id, '90');
+    expect(deVerdad(apuntado)).toEqual([['90', '']]);
+    expect(listo(apuntado)).toEqual(entreno);
+  });
+
+  it('un descanso apuntado al corregir se guarda, y borrarlo lo devuelve a lo previsto', async () => {
+    const entreno = conUnBloque([serie(1, 1, 'press-banca', 90_000), serie(2, 1, 'press-banca', null, 90_000)]);
+    const enElEditor = await idaYVuelta(entreno);
+    const [bloque] = entreno.bloques;
+    let e = cambiarDescansoDeVerdad(enElEditor, bloque.id, bloque.series[0].id, '102');
+    e = cambiarDescansoDeVerdad(e, bloque.id, bloque.series[1].id, '45');
+    await guardar(listo(e), T0 + 1000, T0);
+    expect(db.mirar('SELECT descanso_ms AS vale, descanso_escrito_ms AS escrito FROM serie ORDER BY ronda')).toEqual([
+      { vale: 102_000, escrito: 90_000 },
+      { vale: null, escrito: 90_000 },
+    ]);
+    expect(db.mirar('SELECT descanso_ms AS vale, descanso_escrito_ms AS escrito FROM bloque')).toEqual([{ vale: 45_000, escrito: null }]);
+
+    const otraVez = paraCorregir(await leer(entreno.id), nuevoId);
+    if (otraVez === null) throw new Error('No se puede corregir.');
+    expect(deVerdad(otraVez)).toEqual([['102', '45']]);
+    let vacio = cambiarDescansoDeVerdad(otraVez, bloque.id, bloque.series[0].id, '');
+    vacio = cambiarDescansoDeVerdad(vacio, bloque.id, bloque.series[1].id, ' ');
+    expect(listo(vacio)).toEqual(entreno);
+  });
+
   it('un ejercicio de una sola serie vuelve con su descanso entre series, y lo guardado vuelve igual', async () => {
     const entreno = conUnBloque([serie(1, 1, 'press-banca', null, 180_000)]);
     await guardar(entreno);
@@ -238,19 +331,26 @@ describe('Corregir un entreno guardado', () => {
   });
 
   it('«sin parar» no es lo mismo que sin apuntar, y una superserie de una sola vuelta también guarda su descanso', async () => {
-    const casos: [string, Entreno['bloques'][number]['series']][] = [
-      ['0', [serie(1, 1, 'press-banca', 0), serie(2, 1, 'press-banca', null, 0)]],
-      ['0', [serie(1, 1, 'press-banca', null, 0)]],
-      ['90', [serie(1, 1, 'press-banca', 0), serie(1, 2, 'remo-barra', null, 90_000)]],
+    type Series = Entreno['bloques'][number]['series'];
+    // El escrito entre series, lo de verdad detrás de cada vuelta, las series y lo de verdad detrás del bloque.
+    const casos: [string, string[], Series, number | null][] = [
+      ['0', ['', ''], [serie(1, 1, 'press-banca', 0), serie(2, 1, 'press-banca', null, 0)], null],
+      ['0', [''], [serie(1, 1, 'press-banca', null, 0)], null],
+      ['90', [''], [serie(1, 1, 'press-banca', 0), serie(1, 2, 'remo-barra', null, 90_000)], null],
+      // Sin nada escrito, no parar es un descanso de verdad de 0; sin apuntar nada, no hay ninguno.
+      ['', ['0', ''], [serie(1, 1, 'press-banca', 0, null), serie(2, 1, 'press-banca', null)], null],
+      ['', ['', ''], [serie(1, 1, 'press-banca', null), serie(2, 1, 'press-banca', null)], null],
+      ['', ['', '0'], [serie(1, 1, 'press-banca', null), serie(2, 1, 'press-banca', null)], 0],
+      ['90', ['0', '0'], [serie(1, 1, 'press-banca', 0, 90_000), serie(2, 1, 'press-banca', null, 90_000)], 0],
+      ['0', ['15', ''], [serie(1, 1, 'press-banca', 15_000, 0), serie(2, 1, 'press-banca', null, 0)], null],
     ];
-    for (const [entre, series] of casos) {
+    for (const [entre, medidos, series, detras] of casos) {
       const entreno = conUnBloque(series);
+      entreno.bloques[0] = { ...entreno.bloques[0], descansoMs: detras };
       entreno.bloques.unshift({ id: nuevoId(), metrosCorridos: 1000, tiempoMs: null, descansoMs: 0, descansoEscritoMs: 0, series: [] });
-      await guardar(entreno);
-      const enElEditor = paraCorregir(await leer(entreno.id), nuevoId);
-      if (enElEditor === null) throw new Error('No se puede corregir.');
+      const enElEditor = await idaYVuelta(entreno);
       expect(enElEditor.bloques).toMatchObject([{ descansoDespues: '0' }, { descansoEntreSeries: entre }]);
-      expect(listo(enElEditor)).toEqual(entreno);
+      expect(deVerdad(enElEditor)).toEqual([medidos]);
     }
   });
 
@@ -271,13 +371,14 @@ describe('Corregir un entreno guardado', () => {
       if (enElEditor === null) throw new Error(`${caso}: no se puede corregir.`);
       const [bloque] = listo(enElEditor).bloques;
       expect([caso, enElEditor.bloques[0]]).toEqual([caso, expect.objectContaining({ descansoEntreSeries: entre })]);
-      // El de verdad no cambia.
+      // Ninguno se lee como medido, y el que vale no cambia.
+      expect([caso, new Set(deVerdad(enElEditor).flat())]).toEqual([caso, new Set([''])]);
       expect([caso, bloque.series.map((s) => s.descansoMs)]).toEqual([caso, series.map((s) => s.descansoMs)]);
       expect([caso, bloque.series.map((s) => s.descansoEscritoMs)]).toEqual([caso, escritos]);
     }
   });
 
-  it('una superserie en la que se paró dentro de una vuelta, o con un descanso medido entre vueltas, no se abre en el editor', () => {
+  it('una superserie en la que se paró dentro de una vuelta no se abre en el editor; con un descanso medido entre vueltas, sí', () => {
     const superserie = (parada: [number | null, number | null], entreVueltas: [number, number]) =>
       conUnBloque([
         serie(1, 1, 'press-banca', ...parada),
@@ -293,7 +394,7 @@ describe('Corregir un entreno guardado', () => {
     expect(sePuede(superserie([null, null], [90_000, 90_000]))).toBe(false);
     expect(sePuede(superserie([null, 0], [90_000, 90_000]))).toBe(false);
     expect(sePuede(superserie([0, null], [90_000, 90_000]))).toBe(false);
-    expect(sePuede(superserie([0, 0], [97_000, 90_000]))).toBe(false);
+    expect(sePuede(superserie([0, 0], [97_000, 90_000]))).toBe(true);
   });
 
   it('una superserie sin el primer ejercicio en la primera vuelta vuelve igual', async () => {

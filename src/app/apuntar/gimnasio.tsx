@@ -5,6 +5,7 @@ import {
   Alert,
   AppState,
   Dimensions,
+  Keyboard,
   Platform,
   ScrollView,
   StyleSheet,
@@ -280,8 +281,12 @@ export default function ApuntarGimnasio() {
   const corridosFuera = carrerasFueraDeLoMedido(entreno);
   const medidaValida = medidos !== null && medidos >= MINUTOS_MEDIDOS_MINIMOS;
 
-  /** Un cambio que se puede deshacer desde el aviso de abajo, como quitar algo o enlazar en superserie. */
+  /**
+   * Un cambio que se puede deshacer desde el aviso de abajo, como quitar algo o enlazar en
+   * superserie. El teclado, si está abierto, lo taparía: se cierra.
+   */
   const conDeshacer = (aviso: string, cambio: Cambio) => {
+    Keyboard.dismiss();
     setDeshacer({ texto: aviso, anterior: entreno });
     cambiar(cambio);
   };
@@ -433,6 +438,7 @@ export default function ApuntarGimnasio() {
                           : null
                       }
                       ultimo={ultimo}
+                      corrigiendo={corrigiendo}
                       elegida={elegida}
                       alElegir={setElegida}
                       cambiar={cambiar}

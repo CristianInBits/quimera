@@ -48,7 +48,7 @@ const DEMAS = [
 /** Deja un entreno nuevo a medias en el móvil, como si se hubiera empezado a apuntar. */
 async function entrenoNuevoAMedias() {
   const borrador = {
-    formato: 2,
+    formato: 3,
     id: '019a6e8c-0000-7000-8000-0000000000aa',
     selloLeido: null,
     fecha: fechaLocal(new Date()),

@@ -97,10 +97,9 @@ import { SELLO_MAXIMO, SELLO_MINIMO } from './sellos';
 //   Solo le falta el de la última vuelta de cada bloque. Por eso, si una copia
 //   de la versión 1 se importa como propia, trae sin borrar un entreno del
 //   móvil y le gana, el entreno pierde ese y los descansos de verdad que
-//   llevara, medidos o corregidos. Pasa con otro móvil propio sin actualizar
-//   en el que el mismo entreno se cambió después, y puede pasar con una copia
-//   más antigua si el entreno lleva el sello mínimo, el de los que entran como
-//   de otra persona.
+//   llevara. Pasa con otro móvil propio sin actualizar en el que el mismo
+//   entreno se cambió después, y puede pasar con una copia más antigua si el
+//   entreno lleva el sello mínimo, el de los que entran como de otra persona.
 
 /** Lo que dice la cabecera de cada copia: que es de Quimera. */
 export const FORMATO_DE_COPIA = 'quimera';
