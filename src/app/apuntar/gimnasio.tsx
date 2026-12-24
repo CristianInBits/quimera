@@ -405,8 +405,11 @@ export default function ApuntarGimnasio() {
               fecha={entreno.fecha}
               hora={entreno.hora}
               hoy={hoy}
-              alElegirDia={(fecha) => cambiar((e) => elegirDia(e, fecha))}
-              alElegirHora={(hora) => cambiar((e) => elegirHora(e, hora))}
+              alElegirDia={(fecha) => cambiar((e) => elegirDia(e, fecha, hoy))}
+              alElegirHora={(hora) => {
+                const ahora = Date.now();
+                cambiar((e) => elegirHora(e, hora, ahora));
+              }}
             />
 
             {entreno.bloques.length > 0 && (

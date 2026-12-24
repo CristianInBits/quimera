@@ -18,7 +18,7 @@ const estilo = (elemento: ReturnType<typeof screen.getByText>) => StyleSheet.fla
 function carrera() {
   return (
     <CarreraEnCinta
-      bloque={{ tipo: 'carrera', id: 'c1', kilometros: '1,5', minutos: '10', descansoDespues: '' }}
+      bloque={{ tipo: 'carrera', id: 'c1', kilometros: '1,5', minutos: '10', descansoDespues: '', hecha: null, saltada: false }}
       nombre={{ enFrase: 'la carrera en cinta', alEmpezar: 'Carrera en cinta', ejercicios: [] }}
       ultimo={false}
       cambiar={() => {}}

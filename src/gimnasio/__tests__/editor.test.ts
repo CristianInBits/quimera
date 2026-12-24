@@ -29,9 +29,12 @@ import {
   pasoDeSerie,
   quitarBloque,
   quitarMarca,
+  quitarMarcaDeCarrera,
   quitarVuelta,
   separar,
   tieneAlgo,
+  tieneMarcas,
+  ultimaMarca,
   unirConY,
   validar,
   type BloqueDeCarrera,
@@ -70,7 +73,7 @@ const serieDe = (e: EntrenoEnEdicion, b: number, v: number, c = 0): SerieEnEdici
 /** Lo que se descansó de verdad detrás de cada vuelta del bloque b. */
 const deVerdad = (e: EntrenoEnEdicion, b: number): string[] => ejercicios(e, b).vueltas.map((vuelta) => vuelta.descansoDeVerdad);
 
-const vacia = (id: string): SerieEnEdicion => ({ id, repeticiones: '', peso: '', segundos: '', hecha: null });
+const vacia = (id: string): SerieEnEdicion => ({ id, repeticiones: '', peso: '', segundos: '', hecha: null, saltada: false });
 /** Una vuelta con esa serie, o esas, y sin su descanso de verdad. */
 const vueltaCon = (...series: SerieEnEdicion[]): VueltaEnEdicion => ({ series, descansoDeVerdad: '' });
 
@@ -91,6 +94,7 @@ describe('El editor de gimnasio', () => {
 
   it('empieza vacío, con la fecha y la hora locales de ahora', () => {
     expect(e).toMatchObject({ formato: 3, selloLeido: null, fecha: '2026-11-15', hora: '18:30', bloques: [], minutos: '', esfuerzo: null, notas: '' });
+    expect(e).toMatchObject({ fechaElegida: false, horaElegida: null, deOtroDia: false, empezado: null, directo: null });
     expect(tieneAlgo(e)).toBe(false);
   });
 
@@ -106,6 +110,7 @@ describe('El editor de gimnasio', () => {
         vueltas: [vueltaCon(vacia(serie)), vueltaCon(vacia(otra))],
         descansoEntreSeries: '',
         descansoDespues: '',
+        abierto: null,
       },
     ]);
     expect(tieneAlgo(despues)).toBe(true);
@@ -139,6 +144,11 @@ describe('El editor de gimnasio', () => {
     x = igualQueLaAnterior(x, bloque, segunda);
     expect(serieDe(x, 0, 1)).toMatchObject({ peso: '60', repeticiones: '8' });
     expect(igualQueLaAnterior(x, bloque, serie)).toEqual(x);
+    // En un ejercicio por tiempo, los segundos.
+    const plancha = conEjercicio(e, 'plancha');
+    const otra = nuevoId();
+    const conDos = anadirVuelta(cambiarSerie(plancha.e, plancha.bloque, plancha.serie, { segundos: '45' }), plancha.bloque, [otra]);
+    expect(serieDe(igualQueLaAnterior(conDos, plancha.bloque, otra), 0, 1)).toMatchObject({ segundos: '45' });
   });
 
   it('quita series y ejercicios', () => {
@@ -321,14 +331,19 @@ describe('El editor de gimnasio', () => {
       fecha: '2026-11-14',
       hora: '19:05',
       fechaElegida: false,
+      horaElegida: null,
+      deOtroDia: false,
+      empezado: null,
+      directo: null,
       bloques: [
         {
           tipo: 'ejercicios',
           id: 'bloque-1',
           ejercicioIds: ['press-banca'],
-          vueltas: [vueltaCon(serie), vueltaCon(otra)],
+          vueltas: [vueltaCon({ ...serie, saltada: false }), vueltaCon({ ...otra, saltada: false })],
           descansoEntreSeries: '',
           descansoDespues: '',
+          abierto: null,
         },
       ],
       minutos: '45',
@@ -341,12 +356,9 @@ describe('El editor de gimnasio', () => {
   });
 
   it('convierte un borrador de la forma 2, de antes del descanso de cada serie, sin perder nada', () => {
-    const [press, remo, otroPress, otroRemo] = [
-      { id: nuevoId(), repeticiones: '8', peso: '60', segundos: '', hecha: T0 },
-      { id: nuevoId(), repeticiones: '10', peso: '50', segundos: '', hecha: T0 + 60_000 },
-      vacia(nuevoId()),
-      vacia(nuevoId()),
-    ];
+    const deEntonces = (hecha: number | null, repeticiones = '', peso = '') => ({ id: nuevoId(), repeticiones, peso, segundos: '', hecha });
+    const [press, remo, otroPress, otroRemo] = [deEntonces(T0, '8', '60'), deEntonces(T0 + 60_000, '10', '50'), deEntonces(null), deEntonces(null)];
+    const deAhora = (serie: typeof press) => ({ ...serie, saltada: false });
     const cinta = { tipo: 'carrera', id: 'cinta', kilometros: '2,5', minutos: '12', descansoDespues: '120' };
     const superserie = {
       tipo: 'ejercicios',
@@ -374,15 +386,387 @@ describe('El editor de gimnasio', () => {
     expect(leido).toEqual({
       ...deLaForma2,
       formato: 3,
-      bloques: [cinta, { ...superserie, vueltas: [vueltaCon(press, remo), vueltaCon(otroPress, otroRemo)] }],
+      horaElegida: null,
+      deOtroDia: false,
+      empezado: null,
+      directo: null,
+      bloques: [
+        { ...cinta, hecha: null, saltada: false },
+        {
+          ...superserie,
+          vueltas: [vueltaCon(deAhora(press), deAhora(remo)), vueltaCon(deAhora(otroPress), deAhora(otroRemo))],
+          abierto: null,
+        },
+      ],
     });
     // Y, guardado con la forma de ahora, vuelve igual.
     expect(leerBorrador(JSON.parse(JSON.stringify(leido)))).toEqual(leido);
     // Sus vueltas eran listas, con una serie de cada ejercicio.
-    for (const vuelta of [vueltaCon(press, remo), [press], [press, remo, otroPress], [press, { id: 's' }]]) {
+    for (const vuelta of [{ series: [press, remo], descansoDeVerdad: '' }, [press], [press, remo, otroPress], [press, { id: 's' }]]) {
       const conOtra = { ...deLaForma2, bloques: [{ ...superserie, vueltas: [vuelta] }] };
       expect([vuelta, leerBorrador(conOtra)]).toEqual([vuelta, null]);
     }
+  });
+
+  describe('lo que trae «Entrenar»', () => {
+    /** Cambia a mano una serie, por su identificador. */
+    const conLaSerie = (x: EntrenoEnEdicion, id: string, cambios: Partial<SerieEnEdicion>): EntrenoEnEdicion => ({
+      ...x,
+      bloques: x.bloques.map((bloque) =>
+        bloque.tipo !== 'ejercicios'
+          ? bloque
+          : {
+              ...bloque,
+              vueltas: bloque.vueltas.map((vuelta) => ({ ...vuelta, series: vuelta.series.map((s) => (s.id === id ? { ...s, ...cambios } : s)) })),
+            },
+      ),
+    });
+    /** Cambia a mano una carrera, por su identificador. */
+    const conLaCarrera = (x: EntrenoEnEdicion, id: string, cambios: Partial<BloqueDeCarrera>): EntrenoEnEdicion => ({
+      ...x,
+      bloques: x.bloques.map((bloque) => (bloque.tipo === 'carrera' && bloque.id === id ? { ...bloque, ...cambios } : bloque)),
+    });
+    const min = (n: number) => T0 + n * 60_000;
+
+    it('escribir los números de una serie saltada la recupera, y dejarla vacía no', () => {
+      const { e: con, bloque, serie } = conEjercicio(e, 'press-banca');
+      const segunda = nuevoId();
+      const x = conLaSerie(cambiarSerie(anadirVuelta(con, bloque, [segunda]), bloque, serie, { peso: '60', repeticiones: '8' }), segunda, { saltada: true });
+      const saltada = (y: EntrenoEnEdicion) => serieDe(y, 0, 1).saltada;
+      expect(saltada(x)).toBe(true);
+      expect(saltada(cambiarSerie(x, bloque, segunda, { repeticiones: '6' }))).toBe(false);
+      expect(saltada(pasoDeSerie(x, bloque, segunda, 'repeticiones', 1))).toBe(false);
+      expect(saltada(igualQueLaAnterior(x, bloque, segunda))).toBe(false);
+      expect(saltada(marcarHecha(x, bloque, segunda, T0))).toBe(false);
+      // Nada escrito: sigue saltada.
+      expect(saltada(pasoDeSerie(x, bloque, segunda, 'repeticiones', -1))).toBe(true);
+      expect(saltada(cambiarSerie(x, bloque, segunda, { repeticiones: ' ' }))).toBe(true);
+      // Saltada con sus números, al borrar uno sigue teniendo el otro; al borrarlos todos, sigue saltada.
+      const conNumeros = conLaSerie(x, segunda, { peso: '60', repeticiones: '8' });
+      expect(saltada(cambiarSerie(conNumeros, bloque, segunda, { peso: '' }))).toBe(false);
+      expect(saltada(cambiarSerie(conNumeros, bloque, segunda, { peso: '', repeticiones: '' }))).toBe(true);
+      // Y escribir en otra no la recupera.
+      expect(saltada(cambiarSerie(x, bloque, serie, { peso: '70' }))).toBe(true);
+    });
+
+    it('con la carrera pasa lo mismo, y su marca se quita como la de una serie', () => {
+      const id = nuevoId();
+      const x = conLaCarrera(anadirCarrera(e, id), id, { saltada: true });
+      expect(carrera(cambiarCarrera(x, id, { kilometros: '2' }), 0).saltada).toBe(false);
+      expect(carrera(pasoDeCarrera(x, id, 'minutos', 1), 0).saltada).toBe(false);
+      expect(carrera(pasoDeCarrera(x, id, 'minutos', -1), 0).saltada).toBe(true);
+      expect(carrera(cambiarCarrera(x, id, { kilometros: ' ' }), 0).saltada).toBe(true);
+      const marcada = conLaCarrera(anadirCarrera(e, id), id, { kilometros: '2', hecha: T0 });
+      expect([ultimaMarca(marcada), tieneMarcas(marcada.bloques[0])]).toEqual([T0, true]);
+      const sinMarca = quitarMarcaDeCarrera(marcada, id);
+      expect(carrera(sinMarca, 0)).toMatchObject({ kilometros: '2', hecha: null, saltada: false });
+      expect([ultimaMarca(sinMarca), tieneMarcas(sinMarca.bloques[0])]).toEqual([null, false]);
+    });
+
+    it('elegir un día ya pasado dice que es de otro día; aceptar el que ya estaba, o cambiar la hora, no', () => {
+      const manana = '2026-11-16';
+      // Preparado el 15 y abierto el 16.
+      expect(elegirDia(e, '2026-11-15', manana).deOtroDia).toBe(false);
+      expect(elegirHora(e, '07:30', new Date(2026, 10, 16, 9, 5).getTime()).deOtroDia).toBe(false);
+      expect(elegirDia(e, '2026-11-14', manana).deOtroDia).toBe(true);
+      expect(elegirDia(e, manana, manana).deOtroDia).toBe(false);
+      // Aceptar otra vez el día pasado que se eligió no lo cambia, y volver a hoy, sí.
+      const deOtro = elegirDia(e, '2026-11-14', manana);
+      expect(elegirDia(deOtro, '2026-11-14', manana).deOtroDia).toBe(true);
+      expect(elegirDia(deOtro, manana, manana).deOtroDia).toBe(false);
+      // Un día pasado lo es aunque venga después del que estaba puesto.
+      expect(elegirDia(deOtro, '2026-11-15', manana).deOtroDia).toBe(true);
+    });
+
+    it('se sabe si hay algo marcado mirando todas las series de todas las vueltas', () => {
+      const press = conEjercicio(e, 'press-banca');
+      const [remo, segunda, segundoRemo] = [conEjercicio(press.e, 'remo-barra'), nuevoId(), nuevoId()];
+      const superserie = anadirVuelta(enlazar(remo.e, press.bloque, nuevoId), press.bloque, [segunda, segundoRemo]);
+      expect(tieneMarcas(superserie.bloques[0])).toBe(false);
+      for (const id of [press.serie, remo.serie, segunda, segundoRemo]) {
+        expect(tieneMarcas(conLaSerie(superserie, id, { hecha: T0 }).bloques[0])).toBe(true);
+      }
+    });
+
+    describe('la duración', () => {
+      /** Un press de dos series, marcadas en esos minutos, y «Entrenar» tocado en el minuto 0. */
+      const entrenado = (primera: number | null, segunda: number | null, empezado: number | null = min(0)) => {
+        const { e: con, bloque, serie } = conEjercicio(e, 'press-banca');
+        const otra = nuevoId();
+        let x = cambiarSerie(anadirVuelta(con, bloque, [otra]), bloque, serie, { repeticiones: '8' });
+        x = cambiarSerie(x, bloque, otra, { repeticiones: '8' });
+        if (primera !== null) x = marcarHecha(x, bloque, serie, min(primera));
+        if (segunda !== null) x = marcarHecha(x, bloque, otra, min(segunda));
+        return { ...x, empezado };
+      };
+      /** Una carrera de esos minutos, detrás de todo, marcada a esa hora. */
+      const conCinta = (x: EntrenoEnEdicion, minutos: string, hecha: number | null, saltada = false) => {
+        const id = nuevoId();
+        return conLaCarrera(cambiarCarrera(anadirCarrera(x, id), id, { kilometros: '2', minutos }), id, { hecha, saltada });
+      };
+      const duracion = (x: EntrenoEnEdicion) => [minutosMedidos(x), carrerasFueraDeLoMedido(x)];
+
+      it('va de «Entrenar» a lo último que se marcó, aunque solo haya una marca', () => {
+        expect(duracion(entrenado(12, 40))).toEqual([40, 0]);
+        expect(duracion(entrenado(12, null))).toEqual([12, 0]);
+        // Sin «Entrenar», de la primera marca a la última, como antes de que existiera.
+        expect(duracion(entrenado(12, 40, null))).toEqual([28, 0]);
+        expect(duracion(entrenado(12, null, null))).toEqual([null, 0]);
+        // Sin nada marcado no se mide nada, y con más de cuatro horas, tampoco.
+        expect(duracion(entrenado(null, null))).toEqual([null, 0]);
+        expect(duracion(entrenado(12, 4 * 60))).toEqual([4 * 60, 0]);
+        expect(duracion(entrenado(12, 4 * 60 + 1))).toEqual([null, 0]);
+      });
+
+      it('una carrera hecha entrenando ya va dentro, y cuenta como lo último que se marcó', () => {
+        expect(duracion(conCinta(entrenado(5, 10), '20', min(31)))).toEqual([31, 0]);
+        // Aunque en la lista esté la primera, porque la cinta estaba ocupada y se hizo en medio.
+        const cinta = nuevoId();
+        const primera = conLaCarrera(cambiarCarrera(anadirCarrera(e, cinta), cinta, { kilometros: '3', minutos: '20' }), cinta, { hecha: min(28) });
+        expect(duracion({ ...entrenado(3, 35), bloques: [...primera.bloques, ...entrenado(3, 35).bloques] })).toEqual([35, 0]);
+      });
+
+      it('una carrera corrida antes de tocar «Entrenar» suma los minutos que caen antes', () => {
+        // Marcada nada más empezar, o apuntada en la lista, que nace a la hora de «Entrenar».
+        expect(duracion(conCinta(entrenado(5, 13), '20', min(0) + 20_000))).toEqual([13, 20]);
+        expect(duracion(conCinta(entrenado(5, 13), '20', min(0)))).toEqual([13, 20]);
+        // «Entrenar» se tocó a los cinco minutos de empezar a correr.
+        expect(duracion(conCinta(entrenado(20, 30), '20', min(15)))).toEqual([30, 5]);
+        // Dos corridas antes suman las dos, apuntadas en la lista o marcadas nada más empezar.
+        expect(duracion(conCinta(conCinta(entrenado(5, 13), '20', min(0)), '12', min(0)))).toEqual([13, 32]);
+        expect(duracion(conCinta(conCinta(entrenado(5, 13), '20', min(0) + 20_000), '12', min(0) + 25_000))).toEqual([13, 32]);
+        // Sin minutos escritos no se sabe cuánto se corrió.
+        expect(duracion(conCinta(entrenado(5, 13), '', min(0)))).toEqual([13, 0]);
+      });
+
+      it('una apuntada en la lista que cabe en un rato sin marcas se corrió entonces, y no se cuenta dos veces', () => {
+        // Se tocó «Entrenar», se corrieron doce minutos y la primera serie se marcó a los quince.
+        expect(duracion(conCinta(entrenado(15, 22), '12', min(0)))).toEqual([22, 0]);
+        // También entre dos series, y justo lo que dura el rato.
+        expect(duracion(conCinta(entrenado(5, 22), '12', min(0)))).toEqual([22, 0]);
+        expect(duracion(conCinta(entrenado(5, 22), '17', min(0)))).toEqual([22, 0]);
+        expect(duracion(conCinta(entrenado(5, 22), '18', min(0)))).toEqual([22, 18]);
+        // En cada rato cabe lo que cabe: dos de ocho minutos en uno de veinte, y la tercera ya no.
+        const conDos = conCinta(conCinta(entrenado(5, 25), '8', min(0)), '8', min(0));
+        expect(duracion(conDos)).toEqual([25, 0]);
+        expect(duracion(conCinta(conDos, '8', min(0)))).toEqual([25, 8]);
+        // Y no vale el rato en el que se corrió otra, que lleva su marca.
+        expect(duracion(conCinta(conCinta(entrenado(5, 13), '20', min(35)), '10', min(0)))).toEqual([35, 10]);
+        // Los ratos van por la hora, no por la lista: si el segundo ejercicio se hizo antes, son de cinco y de quince minutos.
+        expect(duracion(conCinta(entrenado(20, 5), '14', min(0)))).toEqual([20, 0]);
+        expect(duracion(conCinta(entrenado(20, 5), '18', min(0)))).toEqual([20, 18]);
+        // Lo que se corrió antes se suma todo: una apuntada, y lo que otra, marcada a los cuatro minutos, tenía de antes.
+        expect(duracion(conCinta(conCinta(entrenado(15, 23), '20', min(0)), '15', min(4)))).toEqual([23, 31]);
+        // En un entreno marcado sin tocar «Entrenar», la apuntada lleva la hora de la primera serie.
+        expect(duracion(conCinta(entrenado(0, 13, null), '20', min(0)))).toEqual([13, 20]);
+        expect(duracion(conCinta(entrenado(0, 13, null), '10', min(0)))).toEqual([13, 0]);
+        // Con el reloj del móvil atrasado, una marca de antes de empezar tampoco dice cuándo se corrió.
+        expect(duracion(conCinta(entrenado(15, 22), '12', min(-1440)))).toEqual([22, 0]);
+        expect(duracion(conCinta(entrenado(5, 13), '20', min(-1440)))).toEqual([13, 20]);
+      });
+
+      it('los ratos se reparten empezando por la carrera más larga, en cualquier orden que se apunten', () => {
+        // Ocho minutos antes de «Entrenar» y dieciocho nada más tocarlo, con las series a los veinte y a los veintitrés.
+        expect(duracion(conCinta(conCinta(entrenado(20, 23), '8', min(0)), '18', min(0)))).toEqual([23, 8]);
+        expect(duracion(conCinta(conCinta(entrenado(20, 23), '18', min(0)), '8', min(0)))).toEqual([23, 8]);
+      });
+
+      it('el rato de una carrera marcada sin minutos está ocupado: no se sabe cuánto se corrió en él', () => {
+        const conLaDelFinal = (minutos: string) => conCinta(conCinta(entrenado(3, 9), minutos, min(31)), '15', min(0));
+        expect(duracion(conLaDelFinal('20'))).toEqual([31, 15]);
+        expect(duracion(conLaDelFinal(''))).toEqual([31, 15]);
+      });
+
+      it('una carrera sin marcar se suma por su sitio en la lista, y una saltada no se suma', () => {
+        expect(duracion(conCinta(entrenado(5, 13), '20', null))).toEqual([13, 20]);
+        expect(duracion(conCinta(entrenado(5, 13), '20', null, true))).toEqual([13, 0]);
+        // Detrás de lo último que se marcó se corrió después, aunque quepa en un rato sin marcas.
+        expect(duracion(conCinta(entrenado(5, 13), '6', null))).toEqual([13, 6]);
+        // Entre dos bloques marcados ya va dentro. Una apuntada en la lista no cuenta como marcada a su hora.
+        expect(duracion(conCinta(conCinta(entrenado(5, 13), '20', null), '10', min(40)))).toEqual([40, 0]);
+        expect(duracion(conCinta(conCinta(entrenado(5, 13), '20', null), '10', min(0)))).toEqual([13, 30]);
+        // Sin nada marcado no hay nada a lo que sumarla.
+        expect(duracion(conCinta(entrenado(null, null), '20', null))).toEqual([null, 0]);
+        expect(duracion(conCinta(entrenado(null, null), '20', min(0)))).toEqual([null, 0]);
+      });
+
+      it('una sin marcar que va delante de todo, si cabe antes de la primera serie, se corrió entonces', () => {
+        const delante = (x: EntrenoEnEdicion, minutos: string) => {
+          const [cinta] = conCinta(e, minutos, null).bloques;
+          return duracion({ ...x, bloques: [cinta, ...x.bloques] });
+        };
+        // Preparada delante y corrida después de tocar «Entrenar», sin tocar «Carrera hecha».
+        expect(delante(entrenado(15, 22), '12')).toEqual([22, 0]);
+        // No cabe: se corrió antes de tocarlo.
+        expect(delante(entrenado(5, 13), '12')).toEqual([13, 12]);
+        // Sin tocar «Entrenar» se mide desde la primera serie, así que fue antes, aunque quepa.
+        expect(delante(entrenado(5, 22, null), '12')).toEqual([17, 12]);
+      });
+
+      it('se guarda la suma, y si «Entrenar» se tocó al final para apuntarlo todo seguido, se pide escribirla', () => {
+        const conEsfuerzo = (x: EntrenoEnEdicion) => validar(cambiarEntreno(x, { esfuerzo: 7 }), EJERCICIOS, HOY);
+        expect(conEsfuerzo(conCinta(entrenado(5, 13), '20', min(0))).entreno?.duracionMs).toBe(33 * 60_000);
+        expect(conEsfuerzo(entrenado(1, 3)).errores).toEqual([
+          'Falta la duración: desde que tocaste «Entrenar» hasta lo último que marcaste solo hay 3 minutos. Escríbela.',
+        ]);
+        expect(conEsfuerzo(entrenado(null, null)).errores).toEqual(['Falta la duración, en minutos.']);
+        // Los diez minutos que hacen falta para darla por buena son los medidos: los de cinta no cuentan.
+        expect(conEsfuerzo(conCinta(entrenado(1, 5), '20', min(0))).errores).toEqual([
+          'Falta la duración: desde que tocaste «Entrenar» hasta lo último que marcaste solo hay 5 minutos. Escríbela.',
+        ]);
+      });
+
+      it('dos carreras seguidas, redondeadas cada una por su lado, no dejan el entreno sin guardar', () => {
+        // Diez minutos en la pantalla de la cinta, marcada a los 9:40, y otros diez, a los 19:20.
+        const dos = cambiarEntreno(conCinta(conCinta(e, '10', min(0) + 580_000), '10', min(0) + 1_160_000), { esfuerzo: 7 });
+        const guardado = (cambios: Partial<EntrenoEnEdicion>) => validar({ ...dos, empezado: min(0), ...cambios }, EJERCICIOS, HOY);
+        expect(guardado({}).entreno?.duracionMs).toBe(19 * 60_000);
+        // Escrita a mano, sí se avisa.
+        const AVISO = 'La duración (19 minutos) es menor que las carreras en cinta (20 minutos).';
+        expect(guardado({ minutos: '19' }).errores).toEqual([AVISO]);
+        // Y si la diferencia no es de redondeo, como con una sin marcar en medio, también al medirla.
+        const [una, otra] = dos.bloques;
+        const [larga] = conCinta(e, '30', null).bloques;
+        expect(guardado({ bloques: [una, larga, otra] }).errores).toEqual([
+          'La duración (19 minutos) es menor que las carreras en cinta (50 minutos).',
+        ]);
+      });
+
+      it('lo que se perdona es un minuto por cada carrera con minutos escritos, y ninguno más', () => {
+        const errores = (x: EntrenoEnEdicion) => validar(cambiarEntreno({ ...x, empezado: min(0) }, { esfuerzo: 7 }), EJERCICIOS, HOY).errores;
+        const dos = (hasta: number) => conCinta(conCinta(e, '10', min(10)), '10', min(hasta));
+        expect(errores(dos(18))).toBeUndefined();
+        expect(errores(dos(17))).toEqual(['La duración (17 minutos) es menor que las carreras en cinta (20 minutos).']);
+        // Una tarjeta vacía no se redondea ni cuenta como otra carrera: aquí se perdona solo el minuto de la de en medio.
+        const conDosVacias = (hasta: number) => {
+          const conUna = conCinta(entrenado(1, null), '14', null);
+          const entera = { ...conUna, bloques: [...conUna.bloques, ...entrenado(hasta, null).bloques] };
+          return anadirCarrera(anadirCarrera(entera, nuevoId()), nuevoId());
+        };
+        expect(errores(conDosVacias(13))).toBeUndefined();
+        expect(errores(conDosVacias(12))).toEqual(['La duración (12 minutos) es menor que la carrera en cinta (14 minutos).']);
+      });
+    });
+
+    it('lo saltado no se guarda aunque tenga números, ni se le pide nada, y la vuelta se guarda con lo demás', () => {
+      const press = conEjercicio(e, 'press-banca');
+      const remo = conEjercicio(press.e, 'remo-barra');
+      let x = cambiarSerie(cambiarSerie(remo.e, press.bloque, press.serie, { peso: '60', repeticiones: '8' }), remo.bloque, remo.serie, { peso: '50' });
+      x = enlazar(x, press.bloque, nuevoId);
+      const cinta = nuevoId();
+      x = cambiarEntreno(cambiarCarrera(anadirCarrera(x, cinta), cinta, { minutos: '50' }), { esfuerzo: 7, minutos: '45' });
+      // Sin saltar nada: al remo le faltan las repeticiones, a la carrera, la distancia, y dura más que el entreno.
+      expect(validar(x, EJERCICIOS, HOY).errores).toHaveLength(3);
+      const conSaltos = conLaCarrera(conLaSerie(x, remo.serie, { saltada: true }), cinta, { saltada: true });
+      const { entreno } = validar(conSaltos, EJERCICIOS, HOY);
+      expect(entreno?.bloques).toHaveLength(1);
+      expect(entreno?.bloques[0].series.map((s) => [s.id, s.ronda, s.orden])).toEqual([[press.serie, 1, 1]]);
+      // Con el primero saltado, el segundo ocupa el primer sitio, y no lleva «sin parar» delante.
+      const soloRemo = conLaSerie(cambiarSerie(conSaltos, press.bloque, remo.serie, { repeticiones: '10' }), press.serie, { saltada: true });
+      expect(validar(soloRemo, EJERCICIOS, HOY).entreno?.bloques[0].series).toEqual([
+        expect.objectContaining({ id: remo.serie, ronda: 1, orden: 1, descansoMs: null, descansoEscritoMs: null }),
+      ]);
+      // Con la vuelta entera saltada no queda nada que guardar.
+      const nada = conLaSerie(soloRemo, remo.serie, { saltada: true });
+      expect(validar(nada, EJERCICIOS, HOY).errores).toEqual(['Apunta al menos una serie o una carrera.']);
+      // Y una saltada en medio no deja un hueco en la cuenta de las vueltas.
+      const [segunda, tercera] = [nuevoId(), nuevoId()];
+      let tres = anadirVuelta(anadirVuelta(cambiarEntreno(press.e, { esfuerzo: 7, minutos: '45' }), press.bloque, [segunda]), press.bloque, [tercera]);
+      for (const id of [press.serie, segunda, tercera]) tres = cambiarSerie(tres, press.bloque, id, { repeticiones: '8' });
+      const guardado = validar(conLaSerie(tres, segunda, { saltada: true }), EJERCICIOS, HOY).entreno;
+      expect(guardado?.bloques[0].series.map((s) => [s.id, s.ronda])).toEqual([[press.serie, 1], [tercera, 2]]);
+    });
+
+    it('una carrera marcada y sin distancia no se queda fuera en silencio', () => {
+      const AVISO = 'Carrera en cinta: está marcada como hecha, pero no tiene distancia. Escríbela o quita la marca.';
+      const id = nuevoId();
+      const x = cambiarEntreno(conLaCarrera(anadirCarrera(e, id), id, { hecha: T0 }), { esfuerzo: 7, minutos: '45' });
+      expect(validar(x, EJERCICIOS, HOY).errores).toEqual([AVISO]);
+      expect(validar(cambiarCarrera(x, id, { minutos: '12' }), EJERCICIOS, HOY).errores).toEqual([AVISO]);
+      expect(validar(cambiarCarrera(x, id, { kilometros: '2' }), EJERCICIOS, HOY).entreno?.bloques).toHaveLength(1);
+      expect(validar(quitarMarcaDeCarrera(x, id), EJERCICIOS, HOY).errores).toEqual(['Apunta al menos una serie o una carrera.']);
+    });
+
+    it('el borrador lo guarda y lo lee, y uno de antes lo lee con su valor de partida', () => {
+      const cinta = nuevoId();
+      const { e: con, bloque, serie } = conEjercicio(anadirCarrera(e, cinta), 'press-banca');
+      const segunda = nuevoId();
+      const tercera = nuevoId();
+      let x = conLaSerie(anadirVuelta(anadirVuelta(con, bloque, [segunda]), bloque, [tercera]), segunda, { saltada: true });
+      x = conLaCarrera(marcarHecha(x, bloque, serie, min(5)), cinta, { kilometros: '2', hecha: min(1) });
+      const entrenando: EntrenoEnEdicion = {
+        ...x,
+        horaElegida: min(-3),
+        deOtroDia: true,
+        empezado: T0,
+        directo: { desde: T0, toca: tercera, editada: true },
+        bloques: x.bloques.map((b) => (b.tipo === 'ejercicios' ? { ...b, abierto: true } : b)),
+      };
+      const ida = JSON.parse(JSON.stringify(entrenando));
+      expect(leerBorrador(ida)).toEqual(entrenando);
+      expect(leerBorrador({ ...ida, directo: { ...ida.directo, toca: null } })?.directo).toEqual({ desde: T0, toca: null, editada: true });
+      expect(leerBorrador({ ...ida, directo: null })?.directo).toBeNull();
+      for (const abierto of [true, false, null]) {
+        const leido = leerBorrador({ ...ida, bloques: [ida.bloques[0], { ...ida.bloques[1], abierto }] });
+        expect(leido === null ? null : ejercicios(leido, 1).abierto).toBe(abierto);
+      }
+      const conSaltada = leerBorrador(JSON.parse(JSON.stringify(conLaCarrera(entrenando, cinta, { hecha: null, saltada: true }))));
+      expect(conSaltada === null ? null : carrera(conSaltada, 0)).toMatchObject({ hecha: null, saltada: true });
+
+      // Uno de antes no lleva nada de esto.
+      const { horaElegida, deOtroDia, empezado, directo, ...deAntes } = ida;
+      expect([horaElegida, deOtroDia, empezado, directo.toca]).toEqual([min(-3), true, T0, tercera]);
+      const [suCarrera, suyos] = ida.bloques;
+      const sinNada = {
+        ...deAntes,
+        bloques: [
+          { tipo: 'carrera', id: suCarrera.id, kilometros: '2', minutos: '', descansoDespues: '' },
+          {
+            tipo: 'ejercicios',
+            id: suyos.id,
+            ejercicioIds: suyos.ejercicioIds,
+            vueltas: suyos.vueltas.map((vuelta: VueltaEnEdicion) => ({
+              ...vuelta,
+              series: vuelta.series.map(({ id, repeticiones, peso, segundos, hecha }) => ({ id, repeticiones, peso, segundos, hecha })),
+            })),
+            descansoEntreSeries: '',
+            descansoDespues: '',
+          },
+        ],
+      };
+      expect(leerBorrador(sinNada)).toEqual({ ...conLaCarrera(conLaSerie(x, segunda, { saltada: false }), cinta, { hecha: null }) });
+    });
+
+    it('un borrador con algo de «Entrenar» que no tiene su forma se descarta, y una marcada nunca está saltada', () => {
+      const cinta = nuevoId();
+      const { e: con, bloque, serie } = conEjercicio(anadirCarrera(e, cinta), 'press-banca');
+      const [suCarrera, suyos] = con.bloques;
+      const directo = { desde: T0, toca: serie, editada: false };
+      expect(leerBorrador({ ...con, directo })).toEqual({ ...con, directo });
+      const conBloques = (deCarrera: object, deEjercicios: object) => ({ ...con, bloques: [{ ...suCarrera, ...deCarrera }, { ...suyos, ...deEjercicios }] });
+      const conSerie = (cambios: object) => conBloques({}, { vueltas: [vueltaCon({ ...vacia(serie), ...cambios })] });
+      expect(leerBorrador(conSerie({}))).toEqual(con);
+      for (const roto of [
+        { ...con, horaElegida: 'sí' },
+        { ...con, deOtroDia: 'sí' },
+        { ...con, empezado: 'ahora' },
+        { ...con, directo: true },
+        { ...con, directo: { ...directo, desde: null } },
+        { ...con, directo: { ...directo, toca: 7 } },
+        { ...con, directo: { desde: T0, toca: serie } },
+        conBloques({ hecha: 'sí' }, {}),
+        conBloques({ saltada: 1 }, {}),
+        conBloques({}, { abierto: 'sí' }),
+        conSerie({ saltada: 'sí' }),
+      ]) {
+        expect([roto, leerBorrador(roto)]).toEqual([roto, null]);
+      }
+      const marcada = leerBorrador(conSerie({ hecha: T0, saltada: true }));
+      expect(marcada === null ? null : serieDe(marcada, 1, 0)).toMatchObject({ hecha: T0, saltada: false });
+      const corrida = leerBorrador(conBloques({ hecha: T0, saltada: true }, {}));
+      expect(corrida === null ? null : carrera(corrida, 0)).toMatchObject({ hecha: T0, saltada: false });
+      expect(bloque).toBe(suyos.id);
+    });
   });
 
   it('dice el esfuerzo con las palabras de Quimera-web', () => {
@@ -468,7 +852,7 @@ describe('El editor de gimnasio', () => {
       return { x, a, b };
     }
 
-    it('enlazar une un ejercicio con el siguiente, vuelta a vuelta, con series vacías donde faltan', () => {
+    it('enlazar une un ejercicio con el siguiente, vuelta a vuelta, con huecos donde faltan', () => {
       const { x, a, b } = dosEjercicios([{ peso: '60', repeticiones: '8' }, { peso: '60', repeticiones: '8' }, { repeticiones: '6' }], [{ peso: '50', repeticiones: '10' }]);
       const press = ejercicios(x, 0).vueltas.map(({ series: [serie] }) => serie);
       const remo = ejercicios(x, 1).vueltas.map(({ series: [serie] }) => serie);
@@ -482,7 +866,9 @@ describe('El editor de gimnasio', () => {
         [press[1].id, expect.any(String)],
         [press[2].id, expect.any(String)],
       ]);
+      // Los huecos nacen saltados, porque nadie los ha puesto; lo demás, no.
       expect(superserie.vueltas[1].series[1]).toMatchObject({ repeticiones: '', peso: '', segundos: '', hecha: null });
+      expect(superserie.vueltas.map((vuelta) => vuelta.series.map((serie) => serie.saltada))).toEqual([[false, false], [false, true], [false, true]]);
       // Los huecos nuevos tienen identificadores propios.
       expect(new Set(superserie.vueltas.flatMap((vuelta) => vuelta.series.map((serie) => serie.id))).size).toBe(6);
       // Con lo que venga detrás que no sea de ejercicios, o sin nada detrás, no hace nada.
@@ -508,12 +894,72 @@ describe('El editor de gimnasio', () => {
       expect(separar(x, a, nuevoId)).toEqual(x);
     });
 
-    it('al separar, cada ejercicio conserva al menos una serie, y las vacías marcadas como hechas', () => {
-      const { x, a } = dosEjercicios([{}, {}], [{ repeticiones: '10' }, {}, { hecha: T0 }]);
+    it('al separar se van los huecos del final, y se quedan las series vacías que faltan por hacer', () => {
+      const { x, a } = dosEjercicios([{}, {}], [{ repeticiones: '10' }, {}, { hecha: T0 }, {}]);
       const separados = separar(enlazar(x, a, nuevoId), a, nuevoId);
-      expect(ejercicios(separados, 0).vueltas).toHaveLength(1);
-      // La última del remo está vacía pero marcada: su hora mide la duración, y se queda.
+      // El press se queda con sus dos series preparadas, sin los huecos de la tercera y la cuarta vuelta.
+      expect(ejercicios(separados, 0).vueltas).toEqual(ejercicios(x, 0).vueltas);
       expect(ejercicios(separados, 1).vueltas).toEqual(ejercicios(x, 1).vueltas);
+      // Una que se saltó entrenando con sus números puestos también se queda, saltada.
+      const saltadas = dosEjercicios([{ repeticiones: '8' }, { repeticiones: '8' }], [{ repeticiones: '10' }, { peso: '50', saltada: true }]);
+      const sueltos = separar(enlazar(saltadas.x, saltadas.a, nuevoId), saltadas.a, nuevoId);
+      expect(ejercicios(sueltos, 1).vueltas).toEqual(ejercicios(saltadas.x, 1).vueltas);
+    });
+
+    it('los huecos de en medio se quedan, y separar y enlazar otra vez deja las mismas parejas con sus descansos', () => {
+      // En la segunda vuelta falta el remo, y detrás de cada una se descansó.
+      const { x, a } = dosEjercicios(
+        [{ repeticiones: '10' }, { repeticiones: '9' }, { repeticiones: '8' }],
+        [{ repeticiones: '12' }, { saltada: true }, { repeticiones: '11' }],
+      );
+      let y = { ...enlazar(x, a, nuevoId), selloLeido: T0 };
+      ['90', '100', '110'].forEach((texto, v) => {
+        y = cambiarDescansoDeVerdad(y, a, serieDe(y, 0, v).id, texto) as typeof y;
+      });
+      const separados = separar(y, a, nuevoId);
+      expect(ejercicios(separados, 1).vueltas.map(({ series: [serie] }) => serie.repeticiones)).toEqual(['12', '', '11']);
+      expect([deVerdad(separados, 0), deVerdad(separados, 1)]).toEqual([['', '100', ''], ['90', '', '110']]);
+      expect(enlazar(separados, a, nuevoId)).toEqual(y);
+    });
+
+    it('al separar, un ejercicio con todo saltado conserva una serie, y lo que se descansó no se pierde con lo saltado', () => {
+      const { x, a } = dosEjercicios([], [{ repeticiones: '10' }, {}, {}]);
+      const enlazados = enlazar(x, a, nuevoId);
+      const separados = separar(enlazados, a, nuevoId);
+      expect(ejercicios(separados, 0).vueltas).toEqual([{ series: [serieDe(enlazados, 0, 0, 0)], descansoDeVerdad: '' }]);
+      // La segunda vuelta no tiene nada apuntado, y lo que se descansó va con el primero, que está saltado: se queda hasta ahí.
+      const conDescanso = cambiarDescansoDeVerdad(enlazados, a, serieDe(enlazados, 0, 1).id, '95');
+      expect(deVerdad(separar(conDescanso, a, nuevoId), 0)).toEqual(['', '95']);
+    });
+
+    it('una superserie queda abierta si lo estaban los ejercicios que ya se habían empezado', () => {
+      type Abierto = BloqueDeEjercicios['abierto'];
+      const con = (bloque: BloqueDeEjercicios, abierto: Abierto) => ({ ...bloque, abierto });
+      const abierta = (uno: [Partial<SerieEnEdicion>, Abierto], otro: [Partial<SerieEnEdicion>, Abierto]) => {
+        const { x, a } = dosEjercicios([uno[0]], [otro[0], {}]);
+        const y = enlazar({ ...x, bloques: [con(ejercicios(x, 0), uno[1]), con(ejercicios(x, 1), otro[1])] }, a, nuevoId);
+        return ejercicios(y, 0).abierto;
+      };
+      const [hecha, sinHacer] = [{ hecha: T0 }, {}];
+      expect(abierta([hecha, true], [sinHacer, null])).toBe(true);
+      expect(abierta([sinHacer, null], [hecha, true])).toBe(true);
+      expect(abierta([hecha, true], [hecha, true])).toBe(true);
+      expect(abierta([hecha, true], [hecha, false])).toBe(false);
+      expect(abierta([hecha, false], [sinHacer, null])).toBe(false);
+      // Una marcada antes de que existiera «Entrenar» no dice que esté abierto.
+      expect(abierta([hecha, null], [sinHacer, null])).toBe(false);
+      // Sin empezar ninguno no se sabe todavía: se verá al marcar la primera vuelta.
+      expect(abierta([sinHacer, null], [sinHacer, null])).toBeNull();
+      expect(abierta([sinHacer, true], [sinHacer, true])).toBeNull();
+      // Al separar, los que tienen algo marcado siguen como estaba la superserie, y de los demás no se sabe.
+      const alSeparar = (abierto: boolean, remo: Partial<SerieEnEdicion>, masVueltas: Partial<SerieEnEdicion>[] = []) => {
+        const { x, a } = dosEjercicios([hecha, ...masVueltas], [remo, ...masVueltas]);
+        const enlazados = enlazar({ ...x, bloques: [con(ejercicios(x, 0), abierto), con(ejercicios(x, 1), abierto)] }, a, nuevoId);
+        return separar(enlazados, a, nuevoId).bloques.map((bloque) => (bloque.tipo === 'ejercicios' ? bloque.abierto : 'carrera'));
+      };
+      expect([alSeparar(true, hecha), alSeparar(true, sinHacer), alSeparar(false, hecha)]).toEqual([[true, true], [true, null], [false, false]]);
+      // También con otra vuelta añadida y por hacer.
+      expect(alSeparar(true, hecha, [sinHacer])).toEqual([true, true]);
     });
 
     it('al enlazar, lo que se descansó detrás de cada vuelta es lo del segundo ejercicio y, si no tiene, lo del primero', () => {
@@ -542,12 +988,11 @@ describe('El editor de gimnasio', () => {
       // Vuelta 1: los dos marcados. 2: solo el press. 3: los dos apuntados, sin marcas. 4: solo el press, sin marca.
       // 5: el press sin marca y el remo marcado sin números. 6: nada.
       expect(deVerdad(separados, 0)).toEqual(['', '92', '', '94', '', '96']);
-      // La sexta del remo era un hueco, y se quita sin llevarse ningún descanso.
-      expect(deVerdad(separados, 1)).toEqual(['91', '', '93', '', '95']);
+      expect(deVerdad(separados, 1)).toEqual(['91', '', '93', '', '95', '']);
       // Al corregir un entreno guardado, sus series se hicieron aunque no lleven marca: la segunda vuelta es del remo.
       const alCorregir = separar({ ...y, selloLeido: T0 }, a, nuevoId);
       expect(deVerdad(alCorregir, 0)).toEqual(['', '', '', '94', '', '96']);
-      expect(deVerdad(alCorregir, 1)).toEqual(['91', '92', '93', '', '95']);
+      expect(deVerdad(alCorregir, 1)).toEqual(['91', '92', '93', '', '95', '']);
     });
 
     it('un ejercicio enlazado y separado se queda con sus descansos si el otro no tenía', () => {
@@ -987,7 +1432,7 @@ describe('El editor de gimnasio', () => {
     it('se añade vacía, y una vacía no se guarda', () => {
       const id = nuevoId();
       const x = anadirCarrera(e, id);
-      expect(x.bloques).toEqual([{ tipo: 'carrera', id, kilometros: '', minutos: '', descansoDespues: '' }]);
+      expect(x.bloques).toEqual([{ tipo: 'carrera', id, kilometros: '', minutos: '', descansoDespues: '', hecha: null, saltada: false }]);
       expect(tieneAlgo(x)).toBe(true);
       expect(validar(cambiarEntreno(x, { esfuerzo: 3, minutos: '15' }), EJERCICIOS, HOY).errores).toEqual([
         'Apunta al menos una serie o una carrera.',
@@ -1178,6 +1623,8 @@ describe('El editor de gimnasio', () => {
       x = marcarHecha(x, b.bloque, b.serie, T0 + 20 * 60_000);
       x = marcarHecha(x, a.bloque, a2, T0 + 40 * 60_000);
       expect(minutosMedidos(x)).toBe(40);
+      // También si el de abajo se hizo antes que el primero.
+      expect(minutosMedidos(marcarHecha(x, b.bloque, b.serie, T0 - 5 * 60_000))).toBe(45);
     });
 
     it('los botones no bajan de cero ni pasan de los límites', () => {
@@ -1201,23 +1648,30 @@ describe('El editor de gimnasio', () => {
       expect(empezarAhoraSiVacio(e, manana)).toMatchObject({ fecha: '2026-11-16', hora: '09:05' });
       const lleno = conEjercicio(e, 'press-banca').e;
       expect(empezarAhoraSiVacio(lleno, manana)).toEqual(lleno);
+      // Si está en marcha y se queda vacío, la hora la puso «Entrenar», y desde ella se mide.
+      const enMarcha = { ...e, empezado: T0, directo: { desde: T0, toca: null, editada: false } };
+      expect(empezarAhoraSiVacio(enMarcha, manana)).toBe(enMarcha);
     });
 
     it('el día o la hora que elige la persona ya no cambian solos', () => {
+      const ahora = new Date(2026, 10, 15, 18, 40).getTime();
       const manana = new Date(2026, 10, 16, 9, 5);
       // Elegir uno cambia solo ese, también si ya hay algo apuntado, y se recuerda.
       for (const antes of [e, conEjercicio(e, 'press-banca').e]) {
-        expect(elegirDia(antes, '2026-11-14')).toEqual({ ...antes, fecha: '2026-11-14', fechaElegida: true });
-        expect(elegirHora(antes, '07:30')).toEqual({ ...antes, hora: '07:30', fechaElegida: true });
+        expect(elegirDia(antes, '2026-11-14', HOY)).toEqual({ ...antes, fecha: '2026-11-14', fechaElegida: true, deOtroDia: true });
+        // De la hora se recuerda además cuándo se eligió, y no cambia al elegir después el día.
+        const conHora = elegirHora(antes, '07:30', ahora);
+        expect(conHora).toEqual({ ...antes, hora: '07:30', fechaElegida: true, horaElegida: ahora });
+        expect(elegirDia(conHora, '2026-11-14', HOY)).toEqual({ ...conHora, fecha: '2026-11-14', deOtroDia: true });
       }
-      // También si es el que ya estaba puesto.
-      for (const elegido of [elegirDia(e, '2026-11-14'), elegirDia(e, '2026-11-15'), elegirHora(e, '07:30'), elegirHora(e, '18:30')]) {
+      // Tampoco cambian solos si son los que ya estaban puestos.
+      for (const elegido of [elegirDia(e, '2026-11-14', HOY), elegirDia(e, HOY, HOY), elegirHora(e, '07:30', ahora), elegirHora(e, '18:30', ahora)]) {
         expect(empezarAhoraSiVacio(elegido, manana)).toEqual(elegido);
       }
     });
 
     it('el borrador recuerda que el día se eligió, y uno de antes se lee como no elegido', () => {
-      const con = conEjercicio(elegirDia(e, '2026-11-14'), 'press-banca');
+      const con = conEjercicio(elegirDia(e, '2026-11-14', HOY), 'press-banca');
       const leido = leerBorrador(JSON.parse(JSON.stringify(con.e)));
       expect(leido).toEqual(con.e);
       // Al quitar lo único que había, sigue siendo el día elegido.

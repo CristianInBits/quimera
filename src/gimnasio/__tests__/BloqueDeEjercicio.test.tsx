@@ -41,6 +41,7 @@ const serie = (id: string, datos: Partial<SerieEnEdicion> = {}): SerieEnEdicion 
   peso: '',
   segundos: '',
   hecha: null,
+  saltada: false,
   ...datos,
 });
 
@@ -60,6 +61,7 @@ const PRESS_BANCA: BloqueDeEjercicios = {
   ],
   descansoEntreSeries: '90',
   descansoDespues: '120',
+  abierto: null,
 };
 
 /** Una superserie de remo y fondos: la primera vuelta hecha, y la segunda con los fondos sin apuntar. */
@@ -73,6 +75,7 @@ const SUPERSERIE: BloqueDeEjercicios = {
   ],
   descansoEntreSeries: '',
   descansoDespues: '',
+  abierto: null,
 };
 const NOMBRE_DE_LA_SUPERSERIE = 'la superserie de Remo con mancuerna y Fondos en paralelas';
 /** Lo que el bloque pide además para pintarla. */
@@ -440,7 +443,7 @@ describe('Lo que se descansó de verdad después de una serie', () => {
     const [e, setE] = useState<EntrenoEnEdicion>(() => ({
       ...entrenoNuevo(() => 'entreno', new Date(2026, 10, 15, 18, 30)),
       selloLeido: props.corrigiendo === true ? T0 : null,
-      bloques: [inicial, { tipo: 'carrera', id: 'cinta', kilometros: '2', minutos: '', descansoDespues: '' }],
+      bloques: [inicial, { tipo: 'carrera', id: 'cinta', kilometros: '2', minutos: '', descansoDespues: '', hecha: null, saltada: false }],
     }));
     const [primero] = e.bloques;
     if (primero.tipo !== 'ejercicios') return null;

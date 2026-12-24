@@ -17,6 +17,7 @@ import {
   entrenoNuevo,
   leerBorrador,
   paraCorregir,
+  separar,
   validar,
   type EntrenoEnEdicion,
 } from '@/gimnasio/editor';
@@ -98,13 +99,17 @@ describe('Corregir un entreno guardado', () => {
       fecha: '2026-11-12',
       hora: '18:30',
       fechaElegida: true,
+      horaElegida: null,
+      deOtroDia: false,
+      empezado: null,
+      directo: null,
       minutos: '50',
       duracionLeida: { minutos: '50', ms: 3_000_000 },
       esfuerzo: 8,
       notas: 'Con calor',
     });
     expect(enElEditor?.bloques.map((bloque) => (bloque.tipo === 'carrera' ? bloque : { ...bloque, vueltas: bloque.vueltas.length }))).toEqual([
-      { tipo: 'carrera', id: entreno.bloques[0].id, kilometros: '2,35', minutos: '12', descansoDespues: '120' },
+      { tipo: 'carrera', id: entreno.bloques[0].id, kilometros: '2,35', minutos: '12', descansoDespues: '120', hecha: null, saltada: false },
       {
         tipo: 'ejercicios',
         id: entreno.bloques[1].id,
@@ -112,12 +117,19 @@ describe('Corregir un entreno guardado', () => {
         vueltas: 2,
         descansoEntreSeries: '90',
         descansoDespues: '60',
+        abierto: null,
       },
-      { tipo: 'ejercicios', id: entreno.bloques[2].id, ejercicioIds: ['plancha'], vueltas: 1, descansoEntreSeries: '', descansoDespues: '' },
+      { tipo: 'ejercicios', id: entreno.bloques[2].id, ejercicioIds: ['plancha'], vueltas: 1, descansoEntreSeries: '', descansoDespues: '', abierto: null },
     ]);
-    // La vuelta a medias de la superserie vuelve con su hueco vacío.
+    // La vuelta a medias de la superserie vuelve con un hueco, que se va al separarla.
     const superserie = enElEditor?.bloques[1];
+    const saltadas = superserie?.tipo === 'ejercicios' ? superserie.vueltas.map((vuelta) => vuelta.series.map((serie) => serie.saltada)) : null;
+    expect(saltadas).toEqual([[false, false], [false, true]]);
     expect(superserie?.tipo === 'ejercicios' && superserie.vueltas[1].series[1]).toMatchObject({ repeticiones: '', peso: '', segundos: '', hecha: null });
+    if (enElEditor !== null) {
+      const sueltos = separar(enElEditor, entreno.bloques[1].id, nuevoId).bloques;
+      expect(sueltos.map((bloque) => (bloque.tipo === 'ejercicios' ? bloque.vueltas.length : 0))).toEqual([0, 2, 1, 1]);
+    }
 
     // Sin tocar nada, se guarda exactamente lo mismo.
     if (enElEditor === null) throw new Error('No se puede corregir.');
@@ -167,6 +179,35 @@ describe('Corregir un entreno guardado', () => {
     expect(listo(cambiarEntreno(enElEditor, { minutos: '55' })).duracionMs).toBe(3_300_000);
     // Volver a escribir lo mismo que había cuenta como no tocarla.
     expect(listo(cambiarEntreno(cambiarEntreno(enElEditor, { minutos: '5' }), { minutos: '53' })).duracionMs).toBe(3_150_000);
+  });
+
+  it('el que dura un minuto menos que sus carreras por el redondeo se corrige sin tocar la duración', async () => {
+    // Dos de diez minutos, marcadas a los 9:40 y a los 19:20 de tocar «Entrenar».
+    const cintas = [nuevoId(), nuevoId()];
+    const dos = cintas.reduce(
+      (x, id) => cambiarCarrera(anadirCarrera(x, id), id, { kilometros: '2', minutos: '10' }),
+      cambiarEntreno(entrenoNuevo(nuevoId, new Date(2026, 10, 15, 18, 30)), { esfuerzo: 7 }),
+    );
+    const entreno = listo({
+      ...dos,
+      empezado: T0,
+      bloques: dos.bloques.map((bloque, i) => (bloque.tipo === 'carrera' ? { ...bloque, hecha: T0 + (i + 1) * 580_000 } : bloque)),
+    });
+    expect(entreno.duracionMs).toBe(19 * 60_000);
+    await guardar(entreno, T0, null);
+    const enElEditor = paraCorregir(await leer(entreno.id), nuevoId);
+    if (enElEditor === null) throw new Error('No se puede corregir.');
+    expect(listo(enElEditor)).toEqual(entreno);
+    expect(listo(cambiarEntreno(enElEditor, { notas: 'Con calor' }))).toEqual({ ...entreno, notas: 'Con calor' });
+    // Si se alarga una sin tocar la duración, se perdona lo mismo: un minuto por carrera.
+    expect(listo(cambiarCarrera(enElEditor, cintas[1], { minutos: '11' })).duracionMs).toBe(19 * 60_000);
+    expect(validar(cambiarCarrera(enElEditor, cintas[1], { minutos: '12' }), ejercicios, HOY).errores).toEqual([
+      'La duración (19 minutos) es menor que las carreras en cinta (22 minutos).',
+    ]);
+    // Si la escribe la persona, se le avisa, como en uno nuevo.
+    expect(validar(cambiarEntreno(enElEditor, { minutos: '18' }), ejercicios, HOY).errores).toEqual([
+      'La duración (18 minutos) es menor que las carreras en cinta (20 minutos).',
+    ]);
   });
 
   it('no abre en el editor lo que no sabría enseñar sin perderlo, cada cosa por separado', async () => {

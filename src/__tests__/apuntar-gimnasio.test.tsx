@@ -313,6 +313,9 @@ describe('Apuntar un entreno de gimnasio', () => {
     expect(screen.getByText('Ayer, 07:30')).toBeOnTheScreen();
     await apuntarUnPress();
     expect(screen.getByText('Ayer, 07:30')).toBeOnTheScreen();
+    await dejarPasar();
+    // El borrador recuerda que es de un día ya pasado: es para apuntarlo, no para entrenarlo.
+    expect(enElBorrador()).toMatchObject({ fecha: ayer, deOtroDia: true, horaElegida: expect.any(Number) });
     await fireEvent.press(screen.getByLabelText('7, duro'));
     await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '45');
     await fireEvent.press(screen.getByText('Guardar'));
