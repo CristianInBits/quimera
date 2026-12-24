@@ -484,12 +484,15 @@ describe('Apuntar un entreno de gimnasio', () => {
     await waitFor(() => expect(app.getPathname()).toBe('/'));
     expect(mockBase.mirar('SELECT COUNT(*) AS n FROM bloque')).toEqual([{ n: 1 }]);
     expect(
-      mockBase.mirar('SELECT ronda, orden, ejercicio_id, peso_g, repeticiones, descanso_ms FROM serie ORDER BY ronda, orden'),
+      mockBase.mirar(
+        `SELECT ronda, orden, ejercicio_id, peso_g, repeticiones, descanso_ms AS vale, descanso_escrito_ms AS escrito
+         FROM serie ORDER BY ronda, orden`,
+      ),
     ).toEqual([
-      { ronda: 1, orden: 1, ejercicio_id: 'press-banca', peso_g: 60_000, repeticiones: 8, descanso_ms: 0 },
-      { ronda: 1, orden: 2, ejercicio_id: 'remo-barra', peso_g: 50_000, repeticiones: 10, descanso_ms: 90_000 },
-      { ronda: 2, orden: 1, ejercicio_id: 'press-banca', peso_g: 60_000, repeticiones: 8, descanso_ms: 0 },
-      { ronda: 2, orden: 2, ejercicio_id: 'remo-barra', peso_g: 50_000, repeticiones: 10, descanso_ms: null },
+      { ronda: 1, orden: 1, ejercicio_id: 'press-banca', peso_g: 60_000, repeticiones: 8, vale: 0, escrito: 0 },
+      { ronda: 1, orden: 2, ejercicio_id: 'remo-barra', peso_g: 50_000, repeticiones: 10, vale: 90_000, escrito: 90_000 },
+      { ronda: 2, orden: 1, ejercicio_id: 'press-banca', peso_g: 60_000, repeticiones: 8, vale: 0, escrito: 0 },
+      { ronda: 2, orden: 2, ejercicio_id: 'remo-barra', peso_g: 50_000, repeticiones: 10, vale: null, escrito: 90_000 },
     ]);
   });
 
@@ -584,10 +587,14 @@ describe('Apuntar un entreno de gimnasio', () => {
     await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '45');
     await fireEvent.press(screen.getByText('Guardar'));
     await waitFor(() => expect(app.getPathname()).toBe('/'));
-    expect(mockBase.mirar('SELECT orden, descanso_ms FROM bloque ORDER BY orden')).toEqual([
-      { orden: 1, descanso_ms: 120_000 },
-      { orden: 2, descanso_ms: 0 },
-      { orden: 3, descanso_ms: null },
+    expect(mockBase.mirar('SELECT orden, descanso_ms, descanso_escrito_ms FROM bloque ORDER BY orden')).toEqual([
+      { orden: 1, descanso_ms: 120_000, descanso_escrito_ms: 120_000 },
+      { orden: 2, descanso_ms: 0, descanso_escrito_ms: 0 },
+      { orden: 3, descanso_ms: null, descanso_escrito_ms: null },
+    ]);
+    // El remo tiene una sola serie: su descanso entre series solo queda escrito.
+    expect(mockBase.mirar("SELECT descanso_ms, descanso_escrito_ms FROM serie WHERE ejercicio_id = 'remo-barra'")).toEqual([
+      { descanso_ms: null, descanso_escrito_ms: 30_000 },
     ]);
   });
 

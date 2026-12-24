@@ -621,6 +621,11 @@ export type ResultadoDeValidar = { entreno: Entreno; errores?: undefined } | { e
  * descanso entre series, y detrás de la última, ninguno, porque el que lleva
  * al bloque siguiente es del bloque. El último bloque no tiene descanso de
  * después: la pantalla no lo enseña.
+ *
+ * El editor aún no mide ningún descanso, así que el que vale es siempre el
+ * escrito, y los dos se guardan iguales. Solo se separan detrás de la última
+ * vuelta: el escrito lleva ahí también el de entre series, porque en un
+ * ejercicio de una sola serie no hay otro sitio donde guardarlo.
  */
 export function validar(
   e: EntrenoEnEdicion,
@@ -673,6 +678,7 @@ export function validar(
           distanciaM: null,
           calorias: null,
           descansoMs: null,
+          descansoEscritoMs: null,
         });
       });
     });
@@ -683,17 +689,20 @@ export function validar(
         metrosCorridos: null,
         tiempoMs: null,
         descansoMs: despues,
-        series: series.map((serie, i) => ({
-          ...serie,
-          descansoMs: series[i + 1]?.ronda === serie.ronda ? 0 : serie.ronda < ronda ? entre : null,
-        })),
+        descansoEscritoMs: despues,
+        series: series.map((serie, i) => {
+          const escrito = series[i + 1]?.ronda === serie.ronda ? 0 : entre;
+          return { ...serie, descansoMs: i === series.length - 1 ? null : escrito, descansoEscritoMs: escrito };
+        }),
       });
     }
   });
 
   // Detrás del último bloque que se guarda no hay bloque siguiente.
   const ultimoGuardado = bloques[bloques.length - 1];
-  if (ultimoGuardado !== undefined) bloques[bloques.length - 1] = { ...ultimoGuardado, descansoMs: null };
+  if (ultimoGuardado !== undefined) {
+    bloques[bloques.length - 1] = { ...ultimoGuardado, descansoMs: null, descansoEscritoMs: null };
+  }
 
   if (bloques.length === 0) errores.push('Apunta al menos una serie o una carrera.');
   if (bloques.length > 1000) errores.push('No caben más de 1000 ejercicios y carreras en un entreno.');
@@ -821,6 +830,7 @@ function leerCarrera(bloque: BloqueDeCarrera, nombre: string, ultimo: boolean, e
     metrosCorridos: metros,
     tiempoMs: typeof minutos === 'number' ? minutos * 60_000 : null,
     descansoMs: despues,
+    descansoEscritoMs: despues,
     series: [],
   };
 }
@@ -928,11 +938,13 @@ function segundosExactos(ms: number | null): string | null {
  * Un entreno de gimnasio guardado, en el editor para corregirlo, o null si
  * tiene algo que el editor no sabe enseñar sin perderlo al guardar: otra
  * disciplina, medidas que el gimnasio no apunta (distancia o calorías en una
- * serie), tiempos con fracciones de segundo, o de minuto en una carrera, o
+ * serie), tiempos con fracciones de segundo, o de minuto en una carrera,
  * descansos que no siguen la forma del editor (el mismo descanso detrás de
- * cada vuelta, sin parar dentro de ella y ninguno detrás de la última), o
- * vueltas que no van seguidas desde la 1. Todo lo que guarda este editor se
- * puede corregir. Las series no llevan su marca de hecha, que no se guarda, y
+ * cada vuelta, sin parar dentro de ella y ninguno detrás de la última) o que
+ * se midieron y no son los escritos, o vueltas que no van seguidas desde la 1.
+ * Todo lo que guarda este editor se puede corregir, también lo que guardaba
+ * antes de la migración 2, cuando el descanso escrito no iba detrás de la
+ * última vuelta. Las series no llevan su marca de hecha, que no se guarda, y
  * los huecos de una superserie salen vacíos. Si un sitio de la vuelta no tiene
  * ninguna serie en todo el bloque, como lo guardaba el editor del commit 2b
  * con un ejercicio vacío en una superserie, ese ejercicio no vuelve y los
@@ -945,8 +957,10 @@ export function paraCorregir(guardado: EntrenoGuardado, nuevoId: () => string): 
   const bloques: BloqueEnEdicion[] = [];
   for (const [i, bloque] of guardado.bloques.entries()) {
     const despues = segundosExactos(bloque.descansoMs);
-    // El editor no enseña el descanso de después del último bloque, y no lo guarda.
-    if (despues === null || (i === guardado.bloques.length - 1 && bloque.descansoMs !== null)) {
+    // El editor no enseña el descanso de después del último bloque, y no lo
+    // guarda. Tampoco sabe enseñar uno medido, que no es el escrito.
+    const enElUltimo = i === guardado.bloques.length - 1 && bloque.descansoMs !== null;
+    if (despues === null || enElUltimo || bloque.descansoEscritoMs !== bloque.descansoMs) {
       return null;
     }
     if (bloque.metrosCorridos !== null) {
@@ -1025,15 +1039,16 @@ function ejerciciosParaCorregir(bloque: Bloque, despues: string, nuevoId: () => 
     }
     vueltas.push(vuelta);
   }
-  // Los descansos tienen que ser los que escribe validar: el mismo detrás de cada vuelta salvo
-  // la última, 0 entre los ejercicios de una vuelta y ninguno detrás de la última.
-  const ultimaRonda = rondas[rondas.length - 1];
-  const finDeVuelta = ordenadas.find((serie, i) => serie.ronda < ultimaRonda && ordenadas[i + 1]?.ronda !== serie.ronda);
-  const entreMs = finDeVuelta?.descansoMs ?? null;
+  // Los descansos tienen que ser los que escribe validar: 0 entre los ejercicios de una vuelta,
+  // el mismo detrás de cada vuelta y ninguno detrás de la última, donde solo va el escrito. El de
+  // la última vuelta falta en los entrenos de antes de la migración 2: con una sola vuelta, se perdió.
+  const finDeVuelta = (i: number) => ordenadas[i + 1]?.ronda !== ordenadas[i].ronda;
+  const entreMs = ordenadas.find((_, i) => finDeVuelta(i))?.descansoEscritoMs ?? null;
   const entre = segundosExactos(entreMs);
   const comoElEditor = ordenadas.every((serie, i) => {
-    const esperado = ordenadas[i + 1]?.ronda === serie.ronda ? 0 : serie.ronda < ultimaRonda ? entreMs : null;
-    return serie.descansoMs === esperado;
+    const escrito = finDeVuelta(i) ? entreMs : 0;
+    if (i < ordenadas.length - 1) return serie.descansoMs === escrito && serie.descansoEscritoMs === escrito;
+    return serie.descansoMs === null && (serie.descansoEscritoMs === escrito || serie.descansoEscritoMs === null);
   });
   if (entre === null || !comoElEditor) {
     return null;

@@ -39,6 +39,31 @@ describe.each(['real', 'integer'] as const)('Los entrenos, con los números como
     expect(db.mirar('SELECT COUNT(*) AS n FROM serie')).toEqual([{ n: 14 }]);
   });
 
+  it('los dos descansos no se mezclan: cada uno se guarda y se lee tal cual, también cuando falta el otro o es 0', async () => {
+    const gimnasio = gimnasioConCalentamiento(nuevoId);
+    const pares: [number | null, number | null][] = [
+      [95_250, 90_500], [95_250, null], [null, 90_500], [0, 90_500], [95_250, 0], [0, null], [null, 0], [null, null],
+    ];
+    const conCadaPar: Entreno = {
+      ...gimnasio,
+      bloques: pares.map(([descansoMs, descansoEscritoMs]) => ({
+        ...gimnasio.bloques[1],
+        id: nuevoId(),
+        descansoMs,
+        descansoEscritoMs,
+        series: pares.map(([deLaSerie, escrito], i) => ({
+          ...gimnasio.bloques[1].series[0],
+          id: nuevoId(),
+          ronda: i + 1,
+          descansoMs: deLaSerie,
+          descansoEscritoMs: escrito,
+        })),
+      })),
+    };
+    await guardar(conCadaPar, T0, null);
+    expect(await leer(gimnasio.id)).toEqual({ ...conCadaPar, modificado: T0 });
+  });
+
   it('cada columna de entreno, bloque y serie tiene su sitio en el código', () => {
     // Si una migración añade una columna, esta prueba falla: hay que llevarla a
     // guardarEntrenoEn, a leerEntreno y a hyroxConDescansos, y decidir si entra
@@ -50,10 +75,11 @@ describe.each(['real', 'integer'] as const)('Los entrenos, con los números como
     ]);
     expect(columnas('bloque')).toEqual([
       'id', 'entreno_id', 'orden', 'metros_corridos', 'tiempo_ms', 'descanso_ms', 'modificado', 'borrado',
+      'descanso_escrito_ms',
     ]);
     expect(columnas('serie')).toEqual([
       'id', 'bloque_id', 'ronda', 'orden', 'ejercicio_id', 'repeticiones', 'peso_g', 'tiempo_ms',
-      'distancia_m', 'calorias', 'descanso_ms', 'modificado', 'borrado',
+      'distancia_m', 'calorias', 'descanso_ms', 'modificado', 'borrado', 'descanso_escrito_ms',
     ]);
   });
 

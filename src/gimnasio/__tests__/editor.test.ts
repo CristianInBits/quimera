@@ -175,8 +175,9 @@ describe('El editor de gimnasio', () => {
           metrosCorridos: null,
           tiempoMs: null,
           descansoMs: null,
+          descansoEscritoMs: null,
           series: [
-            { id: serie, ronda: 1, orden: 1, ejercicioId: 'press-banca', repeticiones: 8, pesoG: 62500, tiempoMs: null, distanciaM: null, calorias: null, descansoMs: null },
+            { id: serie, ronda: 1, orden: 1, ejercicioId: 'press-banca', repeticiones: 8, pesoG: 62500, tiempoMs: null, distanciaM: null, calorias: null, descansoMs: null, descansoEscritoMs: null },
           ],
         },
         {
@@ -184,8 +185,9 @@ describe('El editor de gimnasio', () => {
           metrosCorridos: null,
           tiempoMs: null,
           descansoMs: null,
+          descansoEscritoMs: null,
           series: [
-            { id: plancha.serie, ronda: 1, orden: 1, ejercicioId: 'plancha', repeticiones: null, pesoG: null, tiempoMs: 90_000, distanciaM: null, calorias: null, descansoMs: null },
+            { id: plancha.serie, ronda: 1, orden: 1, ejercicioId: 'plancha', repeticiones: null, pesoG: null, tiempoMs: 90_000, distanciaM: null, calorias: null, descansoMs: null, descansoEscritoMs: null },
           ],
         },
       ],
@@ -501,16 +503,16 @@ describe('El editor de gimnasio', () => {
       const resultado = validar(y, EJERCICIOS, HOY);
       expect(resultado.errores).toBeUndefined();
       const [superserie, ultimo] = resultado.entreno?.bloques ?? [];
-      expect(superserie.descansoMs).toBe(120_000);
+      expect(superserie).toMatchObject({ descansoMs: 120_000, descansoEscritoMs: 120_000 });
       // La tercera vuelta está vacía y no cuenta: la cuarta se guarda como la tercera.
-      expect(superserie.series.map(({ ronda, orden, ejercicioId, descansoMs }) => [ronda, orden, ejercicioId, descansoMs])).toEqual([
-        [1, 1, 'press-banca', 0],
-        [1, 2, 'remo-barra', 90_000],
-        [2, 1, 'press-banca', 0],
-        [2, 2, 'remo-barra', 90_000],
-        [3, 2, 'remo-barra', null],
+      expect(superserie.series.map((s) => [s.ronda, s.orden, s.ejercicioId, s.descansoMs, s.descansoEscritoMs])).toEqual([
+        [1, 1, 'press-banca', 0, 0],
+        [1, 2, 'remo-barra', 90_000, 90_000],
+        [2, 1, 'press-banca', 0, 0],
+        [2, 2, 'remo-barra', 90_000, 90_000],
+        [3, 2, 'remo-barra', null, 90_000],
       ]);
-      expect(ultimo.descansoMs).toBeNull();
+      expect(ultimo).toMatchObject({ descansoMs: null, descansoEscritoMs: null });
     });
 
     it('los avisos dicen el ejercicio y la vuelta', () => {
@@ -565,17 +567,34 @@ describe('El editor de gimnasio', () => {
       const resultado = validar(x, EJERCICIOS, HOY);
       expect(resultado.errores).toBeUndefined();
       const [press, ultimo] = resultado.entreno?.bloques ?? [];
-      expect(press.series.map((s) => s.descansoMs)).toEqual([90_000, null]);
-      expect(press.descansoMs).toBe(0);
-      expect(ultimo.descansoMs).toBeNull();
-      expect(ultimo.series.map((s) => s.descansoMs)).toEqual([null]);
+      const losDos = ({ descansoMs, descansoEscritoMs }: { descansoMs: number | null; descansoEscritoMs: number | null }) => [
+        descansoMs,
+        descansoEscritoMs,
+      ];
+      // Nadie mide aún el descanso: el que vale es el escrito. Detrás de la última serie solo va el escrito.
+      expect(press.series.map(losDos)).toEqual([[90_000, 90_000], [null, 90_000]]);
+      expect(losDos(press)).toEqual([0, 0]);
+      expect(losDos(ultimo)).toEqual([null, null]);
+      expect(ultimo.series.map(losDos)).toEqual([[null, null]]);
+    });
+
+    it('un ejercicio de una sola serie guarda su descanso entre series como el escrito, y ninguno de verdad', () => {
+      const { e: x, bloque, serie } = conEjercicio(e, 'press-banca');
+      let y = cambiarDescanso(cambiarSerie(x, bloque, serie, { repeticiones: '8' }), bloque, 'descansoEntreSeries', '180');
+      // Una segunda serie vacía no se guarda, y no cuenta como vuelta.
+      y = cambiarEntreno(anadirVuelta(y, bloque, [nuevoId()]), { esfuerzo: 6, minutos: '40' });
+      expect(validar(y, EJERCICIOS, HOY).entreno?.bloques[0].series).toEqual([
+        expect.objectContaining({ id: serie, descansoMs: null, descansoEscritoMs: 180_000 }),
+      ]);
     });
 
     it('el último bloque que se guarda no lleva descanso de después, aunque detrás quede uno vacío', () => {
       const { e: x, bloque, serie } = conEjercicio(e, 'press-banca');
       let y = cambiarDescanso(cambiarSerie(x, bloque, serie, { repeticiones: '8' }), bloque, 'descansoDespues', '120');
       y = cambiarEntreno(conEjercicio(y, 'curl-mancuernas').e, { esfuerzo: 6, minutos: '40' });
-      expect(validar(y, EJERCICIOS, HOY).entreno?.bloques.map((b) => b.descansoMs)).toEqual([null]);
+      expect(validar(y, EJERCICIOS, HOY).entreno?.bloques).toEqual([
+        expect.objectContaining({ id: bloque, descansoMs: null, descansoEscritoMs: null }),
+      ]);
     });
 
     it('la última carrera no avisa por un descanso de después que no se ve', () => {
@@ -623,7 +642,14 @@ describe('El editor de gimnasio', () => {
 
       const resultado = validar(x, EJERCICIOS, HOY);
       expect(resultado.errores).toBeUndefined();
-      expect(resultado.entreno?.bloques[0]).toEqual({ id, metrosCorridos: 2350, tiempoMs: 720_000, descansoMs: 120_000, series: [] });
+      expect(resultado.entreno?.bloques[0]).toEqual({
+        id,
+        metrosCorridos: 2350,
+        tiempoMs: 720_000,
+        descansoMs: 120_000,
+        descansoEscritoMs: 120_000,
+        series: [],
+      });
     });
 
     it('los botones suben y bajan medio kilómetro o un minuto, sin bajar de cero', () => {

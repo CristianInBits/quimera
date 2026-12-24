@@ -33,7 +33,17 @@ export type Serie = {
   tiempoMs: number | null;
   distanciaM: number | null;
   calorias: number | null;
+  /**
+   * El descanso que vale: el de verdad, si se midió o se corrigió, y si no, el
+   * escrito. Detrás de la última vuelta es null: ese descanso es el del bloque.
+   */
   descansoMs: number | null;
+  /**
+   * El descanso que tenía escrito el ejercicio, también detrás de la última
+   * vuelta. Ahí es null en los entrenos de antes de la migración 2 y en los que
+   * llegan con una copia de la versión 1, porque no se guardaba.
+   */
+  descansoEscritoMs: number | null;
 };
 
 /** Una parte del entreno. Con metrosCorridos es un bloque de carrera. */
@@ -41,7 +51,10 @@ export type Bloque = {
   id: string;
   metrosCorridos: number | null;
   tiempoMs: number | null;
+  /** El descanso que vale hasta el bloque siguiente: el de verdad, si se midió o se corrigió, y si no, el escrito. */
   descansoMs: number | null;
+  /** El descanso que tenía escrito el bloque hasta el siguiente. */
+  descansoEscritoMs: number | null;
   series: Serie[];
 };
 
@@ -180,8 +193,8 @@ export async function guardarEntrenoEn(
 
   for (const [i, bloque] of entreno.bloques.entries()) {
     await tx.runAsync(
-      `INSERT INTO bloque (id, entreno_id, orden, metros_corridos, tiempo_ms, descanso_ms, modificado)
-       VALUES (:id, :entrenoId, :orden, :metrosCorridos, :tiempoMs, :descansoMs, :modificado)`,
+      `INSERT INTO bloque (id, entreno_id, orden, metros_corridos, tiempo_ms, descanso_ms, descanso_escrito_ms, modificado)
+       VALUES (:id, :entrenoId, :orden, :metrosCorridos, :tiempoMs, :descansoMs, :descansoEscritoMs, :modificado)`,
       p({
         id: bloque.id,
         entrenoId: entreno.id,
@@ -189,15 +202,16 @@ export async function guardarEntrenoEn(
         metrosCorridos: bloque.metrosCorridos,
         tiempoMs: bloque.tiempoMs,
         descansoMs: bloque.descansoMs,
+        descansoEscritoMs: bloque.descansoEscritoMs,
         modificado,
       }),
     );
     for (const serie of bloque.series) {
       await tx.runAsync(
         `INSERT INTO serie (id, bloque_id, ronda, orden, ejercicio_id, repeticiones, peso_g, tiempo_ms,
-                            distancia_m, calorias, descanso_ms, modificado)
+                            distancia_m, calorias, descanso_ms, descanso_escrito_ms, modificado)
          VALUES (:id, :bloqueId, :ronda, :orden, :ejercicioId, :repeticiones, :pesoG, :tiempoMs,
-                 :distanciaM, :calorias, :descansoMs, :modificado)`,
+                 :distanciaM, :calorias, :descansoMs, :descansoEscritoMs, :modificado)`,
         p({
           id: serie.id,
           bloqueId: bloque.id,
@@ -210,6 +224,7 @@ export async function guardarEntrenoEn(
           distanciaM: serie.distanciaM,
           calorias: serie.calorias,
           descansoMs: serie.descansoMs,
+          descansoEscritoMs: serie.descansoEscritoMs,
           modificado,
         }),
       );
@@ -229,14 +244,15 @@ export async function leerEntreno(l: Lectura, id: string): Promise<EntrenoGuarda
     return null;
   }
   const bloques = await l.getAllAsync<Omit<Bloque, 'series'>>(
-    `SELECT id, metros_corridos AS metrosCorridos, tiempo_ms AS tiempoMs, descanso_ms AS descansoMs
+    `SELECT id, metros_corridos AS metrosCorridos, tiempo_ms AS tiempoMs, descanso_ms AS descansoMs,
+            descanso_escrito_ms AS descansoEscritoMs
      FROM bloque WHERE entreno_id = :id AND borrado = 0 ORDER BY orden`,
     p({ id }),
   );
   const series = await l.getAllAsync<Serie & { bloqueId: string }>(
     `SELECT s.bloque_id AS bloqueId, s.id, s.ronda, s.orden, s.ejercicio_id AS ejercicioId,
             s.repeticiones, s.peso_g AS pesoG, s.tiempo_ms AS tiempoMs, s.distancia_m AS distanciaM,
-            s.calorias, s.descanso_ms AS descansoMs
+            s.calorias, s.descanso_ms AS descansoMs, s.descanso_escrito_ms AS descansoEscritoMs
      FROM serie AS s JOIN bloque AS b ON b.id = s.bloque_id
      WHERE b.entreno_id = :id AND b.borrado = 0 AND s.borrado = 0
      ORDER BY b.orden, s.ronda, s.orden`,

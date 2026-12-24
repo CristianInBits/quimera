@@ -22,6 +22,7 @@ import {
   importarCopiaEn,
   leerCopia,
   textoDeLaCopia,
+  VERSION_DE_COPIA,
   type Copia,
 } from '@/datos/copia';
 import { borrarEntrenoEn, guardarEntrenoEn, restaurarEntrenoEn, type Entreno } from '@/datos/entrenos';
@@ -669,7 +670,7 @@ describe('Tus datos', () => {
       ],
       [
         'una copia de una Quimera más nueva',
-        () => elegir(JSON.stringify({ ...(JSON.parse(COPIA_V1) as Copia), version: 2 })),
+        () => elegir(JSON.stringify({ ...(JSON.parse(COPIA_V1) as Copia), version: VERSION_DE_COPIA + 1 })),
         'La copia es de una Quimera más nueva que esta. Actualiza Quimera para importarla.',
       ],
       [

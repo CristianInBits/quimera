@@ -11,10 +11,11 @@ import { SELLO_MAXIMO, SELLO_MINIMO } from './sellos';
 // vía entre un iPhone y un Android y la única protección si se borra la app
 // del iPhone, que se lleva sus datos.
 //
-// El formato, versión 1, lo aprobó Cristian el 23 de noviembre de 2026.
-// Cambiarlo cuesta mucho, porque habrá copias guardadas: cualquier campo nuevo
-// o distinto sube la versión, y una Quimera no importa una copia de una
-// versión más nueva que la que conoce.
+// El formato va por la versión 2, que aprobó Cristian el 24 de diciembre de
+// 2026 y que añade a la 1, del 23 de noviembre, el descanso escrito de cada
+// bloque y de cada serie. Cambiarlo cuesta mucho, porque ya hay copias
+// guardadas: cualquier campo nuevo o distinto sube la versión, y una Quimera
+// no importa una copia de una versión más nueva que la que conoce.
 // - Una cabecera: el formato, su versión, las versiones de la app, de la base
 //   y del catálogo que la crearon, cuándo se exportó y de quién es (persona).
 // - Los entrenos, también los borrados, con su marca, para que no reaparezcan
@@ -25,8 +26,9 @@ import { SELLO_MAXIMO, SELLO_MINIMO } from './sellos';
 //   De un entreno borrado no viajan sus notas ni sus bloques (decidido el 25
 //   de noviembre de 2026): para juntar móviles bastan su identificador, su
 //   sello y su marca. Viajan también su disciplina, su fecha, su hora, su
-//   duración y su esfuerzo, porque el formato los pide. El formato no cambia:
-//   una copia con los borrados enteros, como copia-v1.json, se importa igual.
+//   duración y su esfuerzo, porque el formato los pide. Dejar fuera las notas
+//   y los bloques no cambió el formato: una copia con los borrados enteros,
+//   como copia-v1.json o copia-v2.json, también se importa.
 // - Los ejercicios que creó la persona, también los borrados, con su marca.
 //   Los borrados viajan enteros, con su nombre, porque los entrenos que los
 //   usan los siguen nombrando, también en otros móviles. Los del catálogo van
@@ -79,20 +81,31 @@ import { SELLO_MAXIMO, SELLO_MINIMO } from './sellos';
 // persona nueva, y los demás móviles preguntan una vez por sus copias.
 //
 // Cuando el formato suba de versión:
-// - Esta Quimera tiene que seguir leyendo las copias de la versión 1 que ya
-//   estén guardadas: los ficheros de las copias fijadas (copia-v1.json,
-//   copia-v1-de-la-app.json, copia-v1-sin-entrenos.json y
-//   copia-v1-con-borrados.json) no cambian nunca;
-//   sus pruebas solo añaden a las filas esperadas lo que pongan las
-//   migraciones nuevas.
+// - Quimera tiene que seguir leyendo las copias de todas las versiones de
+//   antes que ya estén guardadas: los ficheros de las copias fijadas (los
+//   copia-v*.json de las pruebas) no cambian nunca; sus pruebas solo añaden a
+//   las filas esperadas lo que pongan las migraciones nuevas.
+// - Cada versión lleva su función, que pasa a ella una copia de la anterior
+//   antes de comprobarla, como pasarALaVersion2.
 // - Una copia de una versión anterior nunca borra lo que no conoce: si una
 //   columna nueva viaja, como la zapatilla de un bloque, importar una copia
-//   vieja conserva el valor que tiene el móvil.
+//   vieja conserva el valor que tiene el móvil. Para eso, la importación
+//   tendrá que saber de qué versión venía, porque al pasarla a la de ahora ya
+//   no se nota.
+//   La excepción es el descanso escrito de la versión 2, porque la 1 ya lo
+//   decía: hasta entonces, el único descanso que se guardaba era el escrito.
+//   Solo le falta el de la última vuelta de cada bloque. Por eso, si una copia
+//   de la versión 1 se importa como propia, trae sin borrar un entreno del
+//   móvil y le gana, el entreno pierde ese y los descansos de verdad que
+//   llevara, medidos o corregidos. Pasa con otro móvil propio sin actualizar
+//   en el que el mismo entreno se cambió después, y puede pasar con una copia
+//   más antigua si el entreno lleva el sello mínimo, el de los que entran como
+//   de otra persona.
 
 /** Lo que dice la cabecera de cada copia: que es de Quimera. */
 export const FORMATO_DE_COPIA = 'quimera';
-/** La versión del formato que crea y entiende esta Quimera. */
-export const VERSION_DE_COPIA = 1;
+/** La versión del formato que crea esta Quimera. Entiende también las de antes. */
+export const VERSION_DE_COPIA = 2;
 /** El ajuste que dice de quién son los datos de este móvil. */
 const PERSONA = 'persona';
 /**
@@ -169,7 +182,7 @@ export class ArchivoDelRescate extends Error {
  */
 const CABECERAS_DE_SQLITE = ['SQLite format 3', `7${String.fromCharCode(0x7f, 0x06)}`];
 
-// El esquema de la versión 1. Repite las comprobaciones de la base
+// El esquema de la versión 2. Repite las comprobaciones de la base
 // (src/datos/migraciones.ts) para dar un error claro antes de escribir nada, y
 // no acepta campos que no conoce. Además, rechaza lo que la base guardaría
 // pero el móvil no leería igual, o no podría ni leer: los caracteres nulos,
@@ -305,6 +318,7 @@ const esquemaDeSerie = z
     distancia_m: entero(1, 1000000).nullable(),
     calorias: entero(1, 10000).nullable(),
     descanso_ms: entero(0, 86400000).nullable(),
+    descanso_escrito_ms: entero(0, 86400000).nullable(),
   })
   .refine((s) => s.repeticiones !== null || s.tiempo_ms !== null || s.distancia_m !== null || s.calorias !== null, {
     message: 'una serie sin repeticiones, tiempo, distancia ni calorías',
@@ -315,6 +329,7 @@ const esquemaDeBloque = z.strictObject({
   metros_corridos: entero(1, 1000000).nullable(),
   tiempo_ms: entero(1000, 172800000).nullable(),
   descanso_ms: entero(0, 86400000).nullable(),
+  descanso_escrito_ms: entero(0, 86400000).nullable(),
   series: listaDe(z.array(z.unknown()), esquemaDeSerie),
 });
 
@@ -387,7 +402,7 @@ const esquemaDeCopia = z.strictObject({
   ajustes: listaDe(z.array(z.unknown()), esquemaDeAjuste),
 });
 
-/** Una copia de los datos, versión 1. */
+/** Una copia de los datos, versión 2. */
 export type Copia = z.infer<typeof esquemaDeCopia>;
 export type EntrenoDeCopia = Copia['entrenos'][number];
 export type EjercicioDeCopia = Copia['ejercicios'][number];
@@ -529,11 +544,12 @@ export async function crearCopiaEn(tx: Transaccion, { ahora, app, nuevoId }: Opc
     {},
   );
   const bloques = await tx.getAllAsync<FilaDeBloque>(
-    'SELECT entreno_id, id, metros_corridos, tiempo_ms, descanso_ms FROM bloque ORDER BY entreno_id, orden',
+    'SELECT entreno_id, id, metros_corridos, tiempo_ms, descanso_ms, descanso_escrito_ms FROM bloque ORDER BY entreno_id, orden',
     {},
   );
   const series = await tx.getAllAsync<FilaDeSerie>(
-    `SELECT bloque_id, id, ronda, orden, ejercicio_id, repeticiones, peso_g, tiempo_ms, distancia_m, calorias, descanso_ms
+    `SELECT bloque_id, id, ronda, orden, ejercicio_id, repeticiones, peso_g, tiempo_ms, distancia_m, calorias,
+            descanso_ms, descanso_escrito_ms
      FROM serie ORDER BY bloque_id, ronda, orden`,
     {},
   );
@@ -670,9 +686,34 @@ export async function apuntarUltimaCopiaEn(tx: Transaccion, hecha: number, ahora
   await ponerAjusteEn(tx, ULTIMA_COPIA, hora, ahora);
 }
 
+const esObjeto = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+
+/**
+ * Pasa a la versión 2 una copia de la 1 recién leída, cambiándola en el sitio:
+ * el descanso de cada bloque y de cada serie es también el escrito, porque
+ * hasta la versión 2 todos lo eran. No comprueba nada: lo que no tenga la
+ * forma de una copia se queda como está, y el esquema lo rechaza después
+ * diciendo dónde. Tampoco vale un descanso escrito en una copia de la versión
+ * 1, que no lo conocía: se queda sin valor, para que el esquema lo rechace.
+ */
+function pasarALaVersion2(copia: Record<string, unknown>): void {
+  const lista = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+  const conElEscrito = (cosa: Record<string, unknown>) => {
+    cosa.descanso_escrito_ms = 'descanso_escrito_ms' in cosa ? undefined : cosa.descanso_ms;
+  };
+  for (const entreno of lista(copia.entrenos).filter(esObjeto)) {
+    for (const bloque of lista(entreno.bloques).filter(esObjeto)) {
+      conElEscrito(bloque);
+      lista(bloque.series).filter(esObjeto).forEach(conElEscrito);
+    }
+  }
+  copia.version = 2;
+}
+
 /**
  * Lee el texto de un fichero de copia y lo comprueba entero antes de tocar la
- * base. Lanza CopiaNoValida si no es una copia de Quimera o está dañada,
+ * base. Si es de una versión anterior del formato, antes la pasa a la de
+ * ahora. Lanza CopiaNoValida si no es una copia de Quimera o está dañada,
  * CopiaMasNueva si es de una versión del formato que esta Quimera no conoce, y
  * ArchivoDelRescate si es una base de SQLite o su -wal, como los archivos de
  * la pantalla de rescate.
@@ -688,13 +729,14 @@ export function leerCopia(texto: string): Copia {
   } catch {
     throw new CopiaNoValida('noEsCopia');
   }
-  if (typeof datos !== 'object' || datos === null || (datos as { formato?: unknown }).formato !== FORMATO_DE_COPIA) {
+  if (!esObjeto(datos) || datos.formato !== FORMATO_DE_COPIA) {
     throw new CopiaNoValida('noEsCopia');
   }
-  const { version } = datos as { version?: unknown };
+  const { version } = datos;
   if (typeof version === 'number' && Number.isInteger(version) && version > VERSION_DE_COPIA) {
     throw new CopiaMasNueva();
   }
+  if (version === 1) pasarALaVersion2(datos);
   return comprobar(datos);
 }
 
@@ -1006,19 +1048,22 @@ export async function importarCopiaEn(
       valores,
     );
     await tx.runAsync(
-      `INSERT INTO bloque (id, entreno_id, orden, metros_corridos, tiempo_ms, descanso_ms, modificado, borrado)
+      `INSERT INTO bloque (id, entreno_id, orden, metros_corridos, tiempo_ms, descanso_ms, descanso_escrito_ms,
+                           modificado, borrado)
        SELECT b.value ->> '$.id', b.value ->> '$.entreno_id', b.value ->> '$.orden', b.value ->> '$.metros_corridos',
-              b.value ->> '$.tiempo_ms', b.value ->> '$.descanso_ms', b.value ->> '$.modificado', b.value ->> '$.borrado'
+              b.value ->> '$.tiempo_ms', b.value ->> '$.descanso_ms', b.value ->> '$.descanso_escrito_ms',
+              b.value ->> '$.modificado', b.value ->> '$.borrado'
        FROM json_each(:bloques) AS b`,
       p({ bloques: JSON.stringify(bloques) }),
     );
     await tx.runAsync(
       `INSERT INTO serie (id, bloque_id, ronda, orden, ejercicio_id, repeticiones, peso_g, tiempo_ms,
-                          distancia_m, calorias, descanso_ms, modificado, borrado)
+                          distancia_m, calorias, descanso_ms, descanso_escrito_ms, modificado, borrado)
        SELECT s.value ->> '$.id', s.value ->> '$.bloque_id', s.value ->> '$.ronda', s.value ->> '$.orden',
               s.value ->> '$.ejercicio_id', s.value ->> '$.repeticiones', s.value ->> '$.peso_g',
               s.value ->> '$.tiempo_ms', s.value ->> '$.distancia_m', s.value ->> '$.calorias',
-              s.value ->> '$.descanso_ms', s.value ->> '$.modificado', s.value ->> '$.borrado'
+              s.value ->> '$.descanso_ms', s.value ->> '$.descanso_escrito_ms', s.value ->> '$.modificado',
+              s.value ->> '$.borrado'
        FROM json_each(:series) AS s`,
       p({ series: JSON.stringify(series) }),
     );

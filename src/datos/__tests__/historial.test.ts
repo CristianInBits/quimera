@@ -30,6 +30,7 @@ describe('El historial', () => {
         metrosCorridos: null,
         tiempoMs: null,
         descansoMs: 60_000,
+        descansoEscritoMs: 60_000,
         series: [1, 2].flatMap((ronda) =>
           (['press-banca', 'remo-barra'] as const).map((ejercicioId, i) => ({
             id: nuevoId(),
@@ -42,6 +43,7 @@ describe('El historial', () => {
             distanciaM: null,
             calorias: null,
             descansoMs: i === 0 ? 0 : ronda < 2 ? 90_000 : null,
+            descansoEscritoMs: i === 0 ? 0 : 90_000,
           })),
         ),
       },
@@ -50,6 +52,7 @@ describe('El historial', () => {
         metrosCorridos: null,
         tiempoMs: null,
         descansoMs: null,
+        descansoEscritoMs: null,
         series: [
           {
             id: nuevoId(),
@@ -62,6 +65,7 @@ describe('El historial', () => {
             distanciaM: null,
             calorias: null,
             descansoMs: null,
+            descansoEscritoMs: null,
           },
         ],
       },
@@ -124,8 +128,9 @@ describe('El historial', () => {
       metrosCorridos: null,
       tiempoMs: null,
       descansoMs: null,
+      descansoEscritoMs: null,
       series: [
-        { id: nuevoId(), ronda: 1, orden: 1, ejercicioId, repeticiones: 8, pesoG: null, tiempoMs: null, distanciaM: null, calorias: null, descansoMs: null },
+        { id: nuevoId(), ronda: 1, orden: 1, ejercicioId, repeticiones: 8, pesoG: null, tiempoMs: null, distanciaM: null, calorias: null, descansoMs: null, descansoEscritoMs: null },
       ],
     });
     await guardar({

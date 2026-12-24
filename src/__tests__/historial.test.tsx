@@ -89,6 +89,7 @@ const serie = (ronda: number, orden: number, ejercicioId: string, cambios: Parti
   distanciaM: null,
   calorias: null,
   descansoMs: null,
+  descansoEscritoMs: null,
   ...cambios,
 });
 
@@ -107,18 +108,31 @@ function deHoy(): Entreno {
     esfuerzo: 7,
     notas: 'Buen día',
     bloques: [
-      { id: ids(), metrosCorridos: 2350, tiempoMs: 720_000, descansoMs: 120_000, series: [] },
+      { id: ids(), metrosCorridos: 2350, tiempoMs: 720_000, descansoMs: 120_000, descansoEscritoMs: 120_000, series: [] },
       {
         id: ids(),
         metrosCorridos: null,
         tiempoMs: null,
         descansoMs: 60_000,
+        descansoEscritoMs: 60_000,
         series: [1, 2].flatMap((ronda) => [
-          serie(ronda, 1, 'press-banca', { repeticiones: 8, pesoG: 60_000, descansoMs: 0 }),
-          serie(ronda, 2, 'remo-barra', { repeticiones: 10, pesoG: 50_000, descansoMs: ronda === 1 ? 90_000 : null }),
+          serie(ronda, 1, 'press-banca', { repeticiones: 8, pesoG: 60_000, descansoMs: 0, descansoEscritoMs: 0 }),
+          serie(ronda, 2, 'remo-barra', {
+            repeticiones: 10,
+            pesoG: 50_000,
+            descansoMs: ronda === 1 ? 90_000 : null,
+            descansoEscritoMs: 90_000,
+          }),
         ]),
       },
-      { id: ids(), metrosCorridos: null, tiempoMs: null, descansoMs: null, series: [serie(1, 1, 'plancha', { tiempoMs: 60_000 })] },
+      {
+        id: ids(),
+        metrosCorridos: null,
+        tiempoMs: null,
+        descansoMs: null,
+        descansoEscritoMs: null,
+        series: [serie(1, 1, 'plancha', { tiempoMs: 60_000 })],
+      },
     ],
   };
 }
@@ -139,6 +153,7 @@ function deLaSemanaPasada(): Entreno {
         metrosCorridos: null,
         tiempoMs: null,
         descansoMs: null,
+        descansoEscritoMs: null,
         series: [serie(1, 1, 'press-banca', { repeticiones: 8, pesoG: 60_000 })],
       },
     ],

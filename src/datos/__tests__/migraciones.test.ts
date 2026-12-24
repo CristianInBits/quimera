@@ -187,7 +187,107 @@ describe('Preparar la base', () => {
 
   it('las migraciones publicadas no cambian nunca', () => {
     // Al añadir una migración, se añade aquí su huella. Las que ya están no se tocan.
-    expect(MIGRACIONES.map(huella)).toEqual(['1f6883ae0848a9']);
+    expect(MIGRACIONES.map(huella)).toEqual(['1f6883ae0848a9', '1047dcbe547a53']);
+  });
+});
+
+// Con las dos primeras migraciones, y no con todas: así, una migración nueva
+// que añada columnas no cambia estas pruebas.
+describe('La migración 2, el descanso escrito', () => {
+  /** El descanso después de un bloque y, en cada una de sus vueltas, después de cada serie. */
+  type Descansos = { despues: number | null; vueltas: (number | null)[][] };
+
+  /** Apunta un entreno de gimnasio en una base de la versión 1, que solo tiene un descanso, y da su identificador. */
+  async function apuntarEnLaVersion1(db: BaseDePrueba, nuevoId: () => string, bloques: Descansos[]): Promise<string> {
+    const id = nuevoId();
+    await db.runAsync(
+      `INSERT INTO entreno (id, disciplina, fecha, hora, duracion_ms, esfuerzo, modificado)
+       VALUES (:id, 'gimnasio', '2026-12-23', '18:30', 3600000, 7, :t)`,
+      p({ id, t: T0 }),
+    );
+    for (const [i, { despues, vueltas }] of bloques.entries()) {
+      const bloque = nuevoId();
+      await db.runAsync(
+        'INSERT INTO bloque (id, entreno_id, orden, descanso_ms, modificado) VALUES (:bloque, :id, :orden, :despues, :t)',
+        p({ bloque, id, orden: i + 1, despues, t: T0 }),
+      );
+      for (const [v, vuelta] of vueltas.entries()) {
+        for (const [s, descanso] of vuelta.entries()) {
+          await db.runAsync(
+            `INSERT INTO serie (id, bloque_id, ronda, orden, ejercicio_id, repeticiones, descanso_ms, modificado)
+             VALUES (:serie, :bloque, :ronda, :orden, :ejercicio, 8, :descanso, :t)`,
+            p({ serie: nuevoId(), bloque, ronda: v + 1, orden: s + 1, ejercicio: s === 0 ? 'press-banca' : 'remo-barra', descanso, t: T0 }),
+          );
+        }
+      }
+    }
+    return id;
+  }
+
+  /** Dos entrenos en la versión 1: uno con los descansos del editor y otro borrado, con el descanso más largo. */
+  async function baseDeLaVersion1() {
+    const db = abrir();
+    await prepararBase(db, { ahora: () => T0, migraciones: MIGRACIONES.slice(0, 1) });
+    const nuevoId = generadorDeIds();
+    const vivo = await apuntarEnLaVersion1(db, nuevoId, [
+      { despues: 120_000, vueltas: [[150_000], [150_000], [null]] },
+      { despues: 0, vueltas: [[0, 90_000], [0, null]] },
+      { despues: null, vueltas: [[null]] },
+    ]);
+    const borrado = await apuntarEnLaVersion1(db, nuevoId, [{ despues: 86_400_000, vueltas: [[86_400_000], [null]] }]);
+    await db.runAsync('UPDATE entreno SET borrado = 1, modificado = :t WHERE id = :id', p({ id: borrado, t: T0 + 5000 }));
+    return { db, vivo };
+  }
+
+  const filas = (db: BaseDePrueba, tabla: string) => db.mirar<Record<string, unknown>>(`SELECT * FROM ${tabla} ORDER BY id`);
+
+  it('pone en cada bloque y en cada serie, como escrito, el descanso que ya había, y no cambia nada más, ni un sello', async () => {
+    const { db } = await baseDeLaVersion1();
+    const [entrenos, bloques, series] = ['entreno', 'bloque', 'serie'].map((tabla) => filas(db, tabla));
+
+    await prepararBase(db, { ahora: () => T0 + 9000, migraciones: MIGRACIONES.slice(0, 2) });
+
+    const escritos = (tabla: string) => filas(db, tabla).map((fila) => fila.descanso_escrito_ms);
+    expect(escritos('bloque')).toEqual([120_000, 0, null, 86_400_000]);
+    expect(escritos('serie')).toEqual([150_000, 150_000, null, 0, 90_000, 0, null, null, 86_400_000, null]);
+    const conElEscrito = (fila: Record<string, unknown>) => ({ ...fila, descanso_escrito_ms: fila.descanso_ms });
+    const migrada = [entrenos, bloques.map(conElEscrito), series.map(conElEscrito)];
+    expect(['entreno', 'bloque', 'serie'].map((tabla) => filas(db, tabla))).toEqual(migrada);
+    expect(db.mirar('PRAGMA integrity_check')).toEqual([{ integrity_check: 'ok' }]);
+
+    // Y al abrirla otra vez, tampoco.
+    await prepararBase(db, { ahora: () => T0 + 10_000, migraciones: MIGRACIONES.slice(0, 2) });
+    expect(['entreno', 'bloque', 'serie'].map((tabla) => filas(db, tabla))).toEqual(migrada);
+  });
+
+  it('las vistas, que son de la migración 1, enseñan también el descanso escrito', async () => {
+    const { db } = await baseDeLaVersion1();
+    await prepararBase(db, { ahora: () => T0 + 9000, migraciones: MIGRACIONES.slice(0, 2) });
+    // El entreno borrado no sale.
+    expect(db.mirar('SELECT descanso_ms, descanso_escrito_ms FROM bloque_hecho ORDER BY id')).toEqual([
+      { descanso_ms: 120_000, descanso_escrito_ms: 120_000 },
+      { descanso_ms: 0, descanso_escrito_ms: 0 },
+      { descanso_ms: null, descanso_escrito_ms: null },
+    ]);
+    expect(db.mirar('SELECT COUNT(*) AS n, SUM(descanso_escrito_ms) AS ms FROM serie_hecha')).toEqual([{ n: 8, ms: 390_000 }]);
+  });
+
+  it('un entreno apuntado en la versión 1 se lee después con sus dos descansos iguales', async () => {
+    const { db, vivo } = await baseDeLaVersion1();
+    await prepararBase(db, { ahora: () => T0 + 9000 });
+    const leido = await puertaDe(db).leer((l) => leerEntreno(l, vivo));
+    expect(leido?.modificado).toBe(T0);
+    expect(leido?.bloques.map((b) => [b.descansoMs, b.descansoEscritoMs])).toEqual([
+      [120_000, 120_000],
+      [0, 0],
+      [null, null],
+    ]);
+    expect(leido?.bloques[1].series.map((s) => [s.descansoMs, s.descansoEscritoMs])).toEqual([
+      [0, 0],
+      [90_000, 90_000],
+      [0, 0],
+      [null, null],
+    ]);
   });
 });
 
@@ -344,6 +444,15 @@ describe('Las reglas que la base hace cumplir', () => {
   });
 
   it.each([
+    ['sin él', { orden: 20, descanso_escrito_ms: null }],
+    ['de 0', { orden: 21, descanso_escrito_ms: 0 }],
+    ['de un día', { orden: 22, descanso_escrito_ms: 86400000 }],
+    ['distinto del de verdad, que puede faltar', { orden: 23, descanso_ms: null, descanso_escrito_ms: 90000 }],
+  ])('acepta un bloque con el descanso escrito %s', async (_, cambios) => {
+    await expect(insertar('bloque', bloque(cambios))).resolves.toEqual({ changes: 1 });
+  });
+
+  it.each([
     ['en un sitio ya ocupado', { orden: 1 }],
     ['en el sitio 0', { orden: 0 }],
     ['con 0 metros corridos', { orden: 3, metros_corridos: 0 }],
@@ -351,6 +460,8 @@ describe('Las reglas que la base hace cumplir', () => {
     ['de menos de un segundo', { orden: 4, tiempo_ms: 999 }],
     ['con un descanso negativo', { orden: 5, descanso_ms: -1 }],
     ['con un descanso de más de un día', { orden: 5, descanso_ms: 86400001 }],
+    ['con un descanso escrito negativo', { orden: 5, descanso_escrito_ms: -1 }],
+    ['con un descanso escrito de más de un día', { orden: 5, descanso_escrito_ms: 86400001 }],
     ['de un entreno que no existe', { orden: 6, entreno_id: '019a6f00-0000-7000-8000-0000000000ff' }],
     ['con el sello en segundos', { orden: 7, modificado: 1794218400 }],
   ])('rechaza un bloque %s', async (_, cambios) => {
@@ -364,6 +475,9 @@ describe('Las reglas que la base hace cumplir', () => {
     ['solo con tiempo, como una plancha', { repeticiones: null, peso_g: null, tiempo_ms: 60000 }],
     ['solo con distancia', { repeticiones: null, peso_g: null, distancia_m: 1000, ejercicio_id: 'correr' }],
     ['sin descanso después', { descanso_ms: 0 }],
+    ['con el descanso escrito de 0', { descanso_escrito_ms: 0 }],
+    ['con el descanso escrito de un día', { descanso_escrito_ms: 86400000 }],
+    ['con el descanso escrito y sin el de verdad, como detrás de la última vuelta', { descanso_ms: null, descanso_escrito_ms: 90000 }],
   ])('acepta una serie %s', async (_, cambios) => {
     await expect(insertar('serie', serie(cambios))).resolves.toEqual({ changes: 1 });
   });
@@ -386,6 +500,8 @@ describe('Las reglas que la base hace cumplir', () => {
     ['en la vuelta 0', { ronda: 0 }],
     ['en el sitio 0', { orden: 0 }],
     ['con un descanso negativo', { descanso_ms: -5000 }],
+    ['con un descanso escrito negativo', { descanso_escrito_ms: -1 }],
+    ['con un descanso escrito de más de un día', { descanso_escrito_ms: 86400001 }],
     ['de un ejercicio que no existe', { ejercicio_id: 'no-existe' }],
     ['de un bloque que no existe', { bloque_id: '019a6f00-0000-7000-8000-0000000000ff' }],
     ['con el sello en segundos', { modificado: 1794218400 }],

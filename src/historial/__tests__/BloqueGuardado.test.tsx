@@ -41,6 +41,7 @@ const serie = (ronda: number, orden: number, ejercicioId: string, cambios: Parti
   distanciaM: null,
   calorias: null,
   descansoMs: null,
+  descansoEscritoMs: null,
   ...cambios,
 });
 
@@ -50,13 +51,19 @@ const SENTADILLA: Bloque = {
   metrosCorridos: null,
   tiempoMs: null,
   descansoMs: 150_000,
+  descansoEscritoMs: 150_000,
   series: [
     [60, 10],
     [80, 8],
     [90, 6],
     [90, 6],
   ].map(([kg, repeticiones], i) =>
-    serie(i + 1, 1, 'sentadilla-trasera', { pesoG: kg * 1000, repeticiones, descansoMs: i < 3 ? 120_000 : null }),
+    serie(i + 1, 1, 'sentadilla-trasera', {
+      pesoG: kg * 1000,
+      repeticiones,
+      descansoMs: i < 3 ? 120_000 : null,
+      descansoEscritoMs: 120_000,
+    }),
   ),
 };
 
@@ -66,11 +73,19 @@ const ZANCADAS: Bloque = {
   metrosCorridos: null,
   tiempoMs: null,
   descansoMs: null,
+  descansoEscritoMs: null,
   series: [1, 2, 3].map((ronda) => serie(ronda, 1, 'zancadas', { pesoG: 14_000, repeticiones: 12 })),
 };
 
 /** La carrera en cinta de la maqueta, con 2:00 de descanso antes del siguiente. */
-const CARRERA: Bloque = { id: 'carrera', metrosCorridos: 1500, tiempoMs: 600_000, descansoMs: 120_000, series: [] };
+const CARRERA: Bloque = {
+  id: 'carrera',
+  metrosCorridos: 1500,
+  tiempoMs: 600_000,
+  descansoMs: 120_000,
+  descansoEscritoMs: 120_000,
+  series: [],
+};
 
 /** Una superserie de zancadas y plancha de dos vueltas, con 1:30 entre vueltas y 1:00 antes del siguiente. */
 const SUPERSERIE: Bloque = {
@@ -78,9 +93,10 @@ const SUPERSERIE: Bloque = {
   metrosCorridos: null,
   tiempoMs: null,
   descansoMs: 60_000,
+  descansoEscritoMs: 60_000,
   series: [1, 2].flatMap((ronda) => [
-    serie(ronda, 1, 'zancadas', { pesoG: 14_000, repeticiones: 12, descansoMs: 0 }),
-    serie(ronda, 2, 'plancha', { tiempoMs: 60_000, descansoMs: ronda === 1 ? 90_000 : null }),
+    serie(ronda, 1, 'zancadas', { pesoG: 14_000, repeticiones: 12, descansoMs: 0, descansoEscritoMs: 0 }),
+    serie(ronda, 2, 'plancha', { tiempoMs: 60_000, descansoMs: ronda === 1 ? 90_000 : null, descansoEscritoMs: 90_000 }),
   ]),
 };
 
@@ -146,6 +162,19 @@ describe('Un bloque de un entreno guardado', () => {
     expect(caja).toHaveStyle({ marginTop: 1 });
     expect(frase).toHaveTextContent('Descansos: 2:00 entre series · 2:30 antes del siguiente');
     expect(estilo(frase)).toMatchObject({ flexShrink: 1, fontSize: 14, lineHeight: 20, fontVariant: ['tabular-nums'] });
+  });
+
+  it('solo enseña el descanso que vale: el escrito no se ve, ni si es otro ni si es el único', async () => {
+    const series = SENTADILLA.series.map((s) => ({ ...s, descansoEscritoMs: 90_000 }));
+    await render(
+      <>
+        {bloque({ ...SENTADILLA, descansoEscritoMs: 60_000, series })}
+        {bloque({ ...SENTADILLA, id: 'una-serie', descansoMs: null, series: [{ ...series[3], ronda: 1 }] })}
+      </>,
+    );
+    expect(screen.getAllByTestId('bloque')).toHaveLength(2);
+    expect(screen.getAllByTestId('descansos')).toHaveLength(1);
+    expect(screen.getByTestId('descansos')).toHaveTextContent('Descansos: 2:00 entre series · 2:30 antes del siguiente');
   });
 
   it('sin descansos apuntados no hay raya, y la nota del ejercicio va debajo de su nombre', async () => {

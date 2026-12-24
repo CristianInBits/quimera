@@ -18,6 +18,7 @@ const serie: Serie = {
   distanciaM: null,
   calorias: null,
   descansoMs: null,
+  descansoEscritoMs: null,
 };
 
 describe('Los textos de lo guardado', () => {

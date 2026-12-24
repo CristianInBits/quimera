@@ -24,6 +24,7 @@ import {
   nombreDeLaCopia,
   resumirImportacion,
   textoDeLaCopia,
+  VERSION_DE_COPIA,
   type Copia,
 } from '@/datos/copia';
 import { borrarEntrenoEn, guardarEntrenoEn, leerEntreno, restaurarEntrenoEn, type Entreno } from '@/datos/entrenos';
@@ -52,6 +53,7 @@ function conUnaSerie(ejercicioId: string): Entreno {
         metrosCorridos: null,
         tiempoMs: null,
         descansoMs: null,
+        descansoEscritoMs: null,
         series: [
           {
             id: nuevoId(),
@@ -64,6 +66,7 @@ function conUnaSerie(ejercicioId: string): Entreno {
             distanciaM: null,
             calorias: null,
             descansoMs: null,
+            descansoEscritoMs: 90_000,
           },
         ],
       },
@@ -73,6 +76,15 @@ function conUnaSerie(ejercicioId: string): Entreno {
 
 /** Una copia que se puede cambiar sin tocar la original. */
 const clon = (copia: Copia): Copia => JSON.parse(JSON.stringify(copia)) as Copia;
+
+/**
+ * La misma copia como la escribía la versión 1 del formato, sin los descansos
+ * escritos. Lleva el tipo de las de ahora, para cambiarla igual que a ellas.
+ */
+function comoLaVersion1(copia: Copia): Copia {
+  const texto = JSON.stringify(copia, (campo, valor: unknown) => (campo === 'descanso_escrito_ms' ? undefined : valor));
+  return Object.assign(JSON.parse(texto) as Copia, { version: 1, base: 1 });
+}
 
 /** Un valor de ajuste con tantas listas, una dentro de otra, como niveles. */
 function anidado(niveles: number): ValorDeAjuste {
@@ -181,7 +193,7 @@ describe.each(['real', 'integer'] as const)('La copia de los datos, con los núm
       const copia = await copiar(origen, T0 + 5000);
       expect(copia).toMatchObject({
         formato: 'quimera',
-        version: 1,
+        version: 2,
         app: '1.0.0',
         base: MIGRACIONES.length,
         catalogo: CATALOGO_VERSION,
@@ -223,14 +235,16 @@ describe.each(['real', 'integer'] as const)('La copia de los datos, con los núm
       });
       expect(entreno.bloques.map((b) => b.id)).toEqual(hyrox.bloques.map((b) => b.id));
       const [bloque] = entreno.bloques;
-      expect(Object.keys(bloque)).toEqual(['id', 'metros_corridos', 'tiempo_ms', 'descanso_ms', 'series']);
+      expect(Object.keys(bloque)).toEqual(['id', 'metros_corridos', 'tiempo_ms', 'descanso_ms', 'descanso_escrito_ms', 'series']);
       expect(bloque).toMatchObject({
         metros_corridos: hyrox.bloques[0].metrosCorridos,
         tiempo_ms: hyrox.bloques[0].tiempoMs,
         descanso_ms: hyrox.bloques[0].descansoMs,
+        descanso_escrito_ms: hyrox.bloques[0].descansoEscritoMs,
       });
       expect(Object.keys(bloque.series[0])).toEqual([
         'id', 'ronda', 'orden', 'ejercicio_id', 'repeticiones', 'peso_g', 'tiempo_ms', 'distancia_m', 'calorias', 'descanso_ms',
+        'descanso_escrito_ms',
       ]);
       // Las series, en el orden de la vuelta y de su sitio en ella, con todo lo apuntado.
       const comoEnLaCopia = [...hyrox.bloques[0].series]
@@ -246,6 +260,7 @@ describe.each(['real', 'integer'] as const)('La copia de los datos, con los núm
           distancia_m: s.distanciaM,
           calorias: s.calorias,
           descanso_ms: s.descansoMs,
+          descanso_escrito_ms: s.descansoEscritoMs,
         }));
       expect(bloque.series).toEqual(comoEnLaCopia);
     });
@@ -423,7 +438,7 @@ describe.each(['real', 'integer'] as const)('La copia de los datos, con los núm
     });
 
     it('una copia de una versión del formato más nueva pide actualizar Quimera', async () => {
-      const copia = { ...(await copiar(origen)), version: 2 };
+      const copia = { ...(await copiar(origen)), version: VERSION_DE_COPIA + 1 };
       expect(errorDe(() => leerCopia(JSON.stringify(copia)))).toBeInstanceOf(CopiaMasNueva);
     });
 
@@ -1468,9 +1483,10 @@ describe.each(['real', 'integer'] as const)('La copia de los datos, con los núm
   });
 });
 
-// Leer un fichero no toca la base: estas pruebas corren una sola vez, con una
-// copia que se crea una vez para todas.
-describe('Una copia dañada se rechaza, y el error dice dónde está', () => {
+// Leer un fichero no toca la base: estas pruebas corren una sola vez por
+// versión del formato, con una copia que se crea una vez para todas. Las de la
+// versión 1 dan los mismos errores que cuando era la única.
+describe.each([2, 1])('Una copia dañada de la versión %i se rechaza, y el error dice dónde está', (version) => {
   let copia: Copia;
   beforeAll(async () => {
     const db = await abrirBasePreparada();
@@ -1478,18 +1494,45 @@ describe('Una copia dañada se rechaza, y el error dice dónde está', () => {
       await anadirEjercicioPropio(db, nuevoId(), T0);
       await guardar(db, hyroxConDescansos(nuevoId), T0);
       await puertaDe(db).escribir((tx) => ponerAjusteEn(tx, 'unidades', 'kg', T0));
-      copia = await copiar(db);
+      const deHoy = await copiar(db);
+      copia = version === 1 ? comoLaVersion1(deHoy) : deHoy;
     } finally {
       db.cerrar();
     }
   });
 
+  it('sin estropear, se lee', () => {
+    expect(JSON.parse(JSON.stringify(copia))).toMatchObject({ version });
+    expect(leerCopia(JSON.stringify(copia))).toMatchObject({ version: VERSION_DE_COPIA, entrenos: [{ id: copia.entrenos[0].id }] });
+  });
+
   const bloque = (c: Copia) => c.entrenos[0].bloques[0];
   const serie = (c: Copia) => c.entrenos[0].bloques[0].series[0];
 
+  type Caso = [string, (copia: Copia) => void, string];
+  // Lo que solo puede estar mal en cada versión: la 1 no conocía el descanso
+  // escrito, y no vale ni con un valor bueno.
+  const DE_CADA_VERSION: Record<number, Caso[]> = {
+    2: [
+      ['un bloque sin su descanso escrito', (c) => Object.assign(bloque(c), { descanso_escrito_ms: undefined }), 'entrenos[0].bloques[0].descanso_escrito_ms'],
+      ['un descanso escrito negativo después de un bloque', (c) => (bloque(c).descanso_escrito_ms = -1), 'entrenos[0].bloques[0].descanso_escrito_ms'],
+      ['un descanso escrito de un día y un milisegundo después de un bloque', (c) => (bloque(c).descanso_escrito_ms = 86_400_001), 'entrenos[0].bloques[0].descanso_escrito_ms'],
+      ['una serie sin su descanso escrito', (c) => Object.assign(serie(c), { descanso_escrito_ms: undefined }), 'entrenos[0].bloques[0].series[0].descanso_escrito_ms'],
+      ['un descanso escrito negativo después de una serie', (c) => (serie(c).descanso_escrito_ms = -1), 'entrenos[0].bloques[0].series[0].descanso_escrito_ms'],
+      ['un descanso escrito de un día y un milisegundo después de una serie', (c) => (serie(c).descanso_escrito_ms = 86_400_001), 'entrenos[0].bloques[0].series[0].descanso_escrito_ms'],
+    ],
+    1: [
+      ['un bloque con un descanso escrito', (c) => (bloque(c).descanso_escrito_ms = 60_000), 'entrenos[0].bloques[0].descanso_escrito_ms'],
+      ['un bloque con un descanso escrito vacío', (c) => (bloque(c).descanso_escrito_ms = null), 'entrenos[0].bloques[0].descanso_escrito_ms'],
+      ['una serie con un descanso escrito', (c) => (serie(c).descanso_escrito_ms = 60_000), 'entrenos[0].bloques[0].series[0].descanso_escrito_ms'],
+      ['una serie con un descanso escrito vacío', (c) => (serie(c).descanso_escrito_ms = null), 'entrenos[0].bloques[0].series[0].descanso_escrito_ms'],
+    ],
+  };
+
   // Lo que la base no guardaría, con el valor justo fuera de cada límite, y lo
   // que el formato rechaza por su cuenta.
-  it.each<[string, (copia: Copia) => void, string]>([
+  it.each<Caso>([
+    ...DE_CADA_VERSION[version],
     ['una fecha que no existe', (c) => (c.entrenos[0].fecha = '2026-02-30'), 'entrenos[0].fecha'],
     ['una fecha de 1999', (c) => (c.entrenos[0].fecha = '1999-12-31'), 'entrenos[0].fecha'],
     ['una fecha de 2100', (c) => (c.entrenos[0].fecha = '2100-01-01'), 'entrenos[0].fecha'],
@@ -1521,6 +1564,7 @@ describe('Una copia dañada se rechaza, y el error dice dónde está', () => {
     ['un bloque de 48 horas y un milisegundo', (c) => (bloque(c).tiempo_ms = 172_800_001), 'entrenos[0].bloques[0].tiempo_ms'],
     ['un bloque de 0 metros', (c) => (bloque(c).metros_corridos = 0), 'entrenos[0].bloques[0].metros_corridos'],
     ['un bloque de 1.000.001 metros', (c) => (bloque(c).metros_corridos = 1_000_001), 'entrenos[0].bloques[0].metros_corridos'],
+    ['un bloque sin su descanso', (c) => Object.assign(bloque(c), { descanso_ms: undefined }), 'entrenos[0].bloques[0].descanso_ms'],
     ['un descanso negativo después de un bloque', (c) => (bloque(c).descanso_ms = -1), 'entrenos[0].bloques[0].descanso_ms'],
     ['un descanso de un día y un milisegundo después de un bloque', (c) => (bloque(c).descanso_ms = 86_400_001), 'entrenos[0].bloques[0].descanso_ms'],
     ['una ronda 0', (c) => (serie(c).ronda = 0), 'entrenos[0].bloques[0].series[0].ronda'],
@@ -1538,6 +1582,7 @@ describe('Una copia dañada se rechaza, y el error dice dónde está', () => {
     ['una distancia de 1.000.001 m', (c) => (serie(c).distancia_m = 1_000_001), 'entrenos[0].bloques[0].series[0].distancia_m'],
     ['0 calorías', (c) => (serie(c).calorias = 0), 'entrenos[0].bloques[0].series[0].calorias'],
     ['10.001 calorías', (c) => (serie(c).calorias = 10_001), 'entrenos[0].bloques[0].series[0].calorias'],
+    ['una serie sin su descanso', (c) => Object.assign(serie(c), { descanso_ms: undefined }), 'entrenos[0].bloques[0].series[0].descanso_ms'],
     ['un descanso negativo después de una serie', (c) => (serie(c).descanso_ms = -1), 'entrenos[0].bloques[0].series[0].descanso_ms'],
     ['un descanso de un día y un milisegundo después de una serie', (c) => (serie(c).descanso_ms = 86_400_001), 'entrenos[0].bloques[0].series[0].descanso_ms'],
     ['una serie sin nada medido', (c) => Object.assign(serie(c), { repeticiones: null, tiempo_ms: null, distancia_m: null, calorias: null }), 'entrenos[0].bloques[0].series[0]'],
@@ -1563,8 +1608,17 @@ describe('Una copia dañada se rechaza, y el error dice dónde está', () => {
     ['un ajuste de 3000 objetos, uno dentro de otro', (c) => (c.ajustes[0].valor = anidadoEnObjetos(3000)), 'ajustes[0].valor'],
     ['una versión de la app con la mitad de un carácter, suelta', (c) => (c.app = '1.0.0\uDCAA'), 'app'],
     ['una versión que no es un número', (c) => Object.assign(c, { version: '1' }), 'version'],
+    ['una versión 0', (c) => Object.assign(c, { version: 0 }), 'version'],
+    ['una versión con decimales', (c) => Object.assign(c, { version: 1.5 }), 'version'],
     ['una persona que no es un UUID', (c) => (c.persona = 'yo'), 'persona'],
     ['sin entrenos', (c) => Object.assign(c, { entrenos: undefined }), 'entrenos'],
+    // Lo que no tiene la forma de una copia, en cada sitio en el que hay descansos.
+    ['unos entrenos que no son una lista', (c) => Object.assign(c, { entrenos: { bloques: [] } }), 'entrenos'],
+    ['un entreno que no es nada', (c) => Object.assign(c, { entrenos: [null] }), 'entrenos[0]'],
+    ['unos bloques que no son una lista', (c) => Object.assign(c.entrenos[0], { bloques: 'x' }), 'entrenos[0].bloques'],
+    ['un bloque que es un número', (c) => Object.assign(c.entrenos[0], { bloques: [7] }), 'entrenos[0].bloques[0]'],
+    ['un bloque sin series', (c) => Object.assign(bloque(c), { series: undefined }), 'entrenos[0].bloques[0].series'],
+    ['una serie que no es nada', (c) => Object.assign(bloque(c), { series: [null] }), 'entrenos[0].bloques[0].series[0]'],
     // Ningún sitio acepta campos que no conoce: se tirarían sin avisar.
     ['un campo que no conoce en la cabecera', (c) => Object.assign(c, { zapatillas: [] }), 'su cabecera'],
     ['un campo que no conoce en un entreno', (c) => Object.assign(c.entrenos[0], { zapatilla: 'x' }), 'entrenos[0]'],
@@ -1729,28 +1783,28 @@ describe.each(['real', 'integer'] as const)('La copia fijada de la versión 1, c
         { id: NATACION, disciplina: 'natacion', fecha: '2026-11-21', hora: '19:00', duracion_ms: 2_400_000, esfuerzo: 4, notas: 'Piscina de 25 m\n\t10 × 100 m', modificado: 1_763_900_000_011, borrado: 0 },
       ]);
       expect(db.mirar('SELECT * FROM bloque ORDER BY id')).toEqual([
-        { id: id(201), entreno_id: id(101), orden: 1, metros_corridos: 1_000_000, tiempo_ms: 172_800_000, descanso_ms: 86_400_000, modificado: 1_763_900_000_001, borrado: 0 },
-        { id: id(202), entreno_id: id(101), orden: 2, metros_corridos: null, tiempo_ms: null, descanso_ms: 0, modificado: 1_763_900_000_001, borrado: 0 },
-        { id: id(203), entreno_id: id(102), orden: 1, metros_corridos: 1, tiempo_ms: 1000, descanso_ms: null, modificado: 1_700_000_000_000, borrado: 0 },
-        { id: id(204), entreno_id: id(103), orden: 1, metros_corridos: null, tiempo_ms: null, descanso_ms: 60_000, modificado: 1_763_900_000_002, borrado: 1 },
-        { id: id(205), entreno_id: id(104), orden: 1, metros_corridos: null, tiempo_ms: null, descanso_ms: null, modificado: 1_763_900_000_009, borrado: 0 },
-        { id: id(206), entreno_id: id(101), orden: 3, metros_corridos: 2000, tiempo_ms: null, descanso_ms: null, modificado: 1_763_900_000_001, borrado: 0 },
+        { id: id(201), entreno_id: id(101), orden: 1, metros_corridos: 1_000_000, tiempo_ms: 172_800_000, descanso_ms: 86_400_000, descanso_escrito_ms: 86_400_000, modificado: 1_763_900_000_001, borrado: 0 },
+        { id: id(202), entreno_id: id(101), orden: 2, metros_corridos: null, tiempo_ms: null, descanso_ms: 0, descanso_escrito_ms: 0, modificado: 1_763_900_000_001, borrado: 0 },
+        { id: id(203), entreno_id: id(102), orden: 1, metros_corridos: 1, tiempo_ms: 1000, descanso_ms: null, descanso_escrito_ms: null, modificado: 1_700_000_000_000, borrado: 0 },
+        { id: id(204), entreno_id: id(103), orden: 1, metros_corridos: null, tiempo_ms: null, descanso_ms: 60_000, descanso_escrito_ms: 60_000, modificado: 1_763_900_000_002, borrado: 1 },
+        { id: id(205), entreno_id: id(104), orden: 1, metros_corridos: null, tiempo_ms: null, descanso_ms: null, descanso_escrito_ms: null, modificado: 1_763_900_000_009, borrado: 0 },
+        { id: id(206), entreno_id: id(101), orden: 3, metros_corridos: 2000, tiempo_ms: null, descanso_ms: null, descanso_escrito_ms: null, modificado: 1_763_900_000_001, borrado: 0 },
         // Los 1000 bloques de carrera: el último, sin descanso después.
-        ...Array.from({ length: 1000 }, (_, n) => ({ id: id(1001 + n), entreno_id: id(105), orden: n + 1, metros_corridos: 200, tiempo_ms: 40_000, descanso_ms: n === 999 ? null : 20_000, modificado: 1_763_900_000_010, borrado: 0 })),
+        ...Array.from({ length: 1000 }, (_, n) => ({ id: id(1001 + n), entreno_id: id(105), orden: n + 1, metros_corridos: 200, tiempo_ms: 40_000, descanso_ms: n === 999 ? null : 20_000, descanso_escrito_ms: n === 999 ? null : 20_000, modificado: 1_763_900_000_010, borrado: 0 })),
       ]);
       expect(db.mirar('SELECT * FROM serie ORDER BY id')).toEqual([
-        { id: id(301), bloque_id: id(201), ronda: 1000, orden: 1000, ejercicio_id: id(401), repeticiones: 10_000, peso_g: 1_000_000, tiempo_ms: 86_400_000, distancia_m: 1_000_000, calorias: 10_000, descanso_ms: 86_400_000, modificado: 1_763_900_000_001, borrado: 0 },
-        { id: id(302), bloque_id: id(202), ronda: 1, orden: 1, ejercicio_id: 'press-banca', repeticiones: 12, peso_g: 62_500, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 0, modificado: 1_763_900_000_001, borrado: 0 },
-        { id: id(303), bloque_id: id(203), ronda: 1, orden: 1, ejercicio_id: id(401), repeticiones: 1, peso_g: 1, tiempo_ms: 1, distancia_m: 1, calorias: 1, descanso_ms: null, modificado: 1_700_000_000_000, borrado: 0 },
-        { id: id(304), bloque_id: id(204), ronda: 1, orden: 1, ejercicio_id: id(402), repeticiones: null, peso_g: null, tiempo_ms: 45_000, distancia_m: null, calorias: null, descanso_ms: 30_000, modificado: 1_763_900_000_002, borrado: 1 },
-        { id: id(305), bloque_id: id(205), ronda: 1, orden: 1, ejercicio_id: id(403), repeticiones: 25, peso_g: null, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 0, modificado: 1_763_900_000_009, borrado: 0 },
-        { id: id(306), bloque_id: id(205), ronda: 1, orden: 2, ejercicio_id: 'dominadas', repeticiones: 8, peso_g: 10_000, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 90_000, modificado: 1_763_900_000_009, borrado: 0 },
-        { id: id(307), bloque_id: id(202), ronda: 2, orden: 1, ejercicio_id: 'press-banca', repeticiones: 10, peso_g: 62_500, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 120_000, modificado: 1_763_900_000_001, borrado: 0 },
-        { id: id(308), bloque_id: id(202), ronda: 3, orden: 1, ejercicio_id: 'press-banca', repeticiones: 8, peso_g: 65_000, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: null, modificado: 1_763_900_000_001, borrado: 0 },
-        { id: id(309), bloque_id: id(205), ronda: 2, orden: 1, ejercicio_id: id(403), repeticiones: 20, peso_g: null, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 0, modificado: 1_763_900_000_009, borrado: 0 },
-        { id: id(310), bloque_id: id(205), ronda: 2, orden: 2, ejercicio_id: 'dominadas', repeticiones: 6, peso_g: 10_000, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: null, modificado: 1_763_900_000_009, borrado: 0 },
-        { id: id(311), bloque_id: id(201), ronda: 1, orden: 1, ejercicio_id: id(401), repeticiones: null, peso_g: null, tiempo_ms: null, distancia_m: 5000, calorias: null, descanso_ms: 60_000, modificado: 1_763_900_000_001, borrado: 0 },
-        { id: id(312), bloque_id: id(201), ronda: 1, orden: 2, ejercicio_id: id(401), repeticiones: null, peso_g: null, tiempo_ms: null, distancia_m: null, calorias: 50, descanso_ms: null, modificado: 1_763_900_000_001, borrado: 0 },
+        { id: id(301), bloque_id: id(201), ronda: 1000, orden: 1000, ejercicio_id: id(401), repeticiones: 10_000, peso_g: 1_000_000, tiempo_ms: 86_400_000, distancia_m: 1_000_000, calorias: 10_000, descanso_ms: 86_400_000, descanso_escrito_ms: 86_400_000, modificado: 1_763_900_000_001, borrado: 0 },
+        { id: id(302), bloque_id: id(202), ronda: 1, orden: 1, ejercicio_id: 'press-banca', repeticiones: 12, peso_g: 62_500, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 0, descanso_escrito_ms: 0, modificado: 1_763_900_000_001, borrado: 0 },
+        { id: id(303), bloque_id: id(203), ronda: 1, orden: 1, ejercicio_id: id(401), repeticiones: 1, peso_g: 1, tiempo_ms: 1, distancia_m: 1, calorias: 1, descanso_ms: null, descanso_escrito_ms: null, modificado: 1_700_000_000_000, borrado: 0 },
+        { id: id(304), bloque_id: id(204), ronda: 1, orden: 1, ejercicio_id: id(402), repeticiones: null, peso_g: null, tiempo_ms: 45_000, distancia_m: null, calorias: null, descanso_ms: 30_000, descanso_escrito_ms: 30_000, modificado: 1_763_900_000_002, borrado: 1 },
+        { id: id(305), bloque_id: id(205), ronda: 1, orden: 1, ejercicio_id: id(403), repeticiones: 25, peso_g: null, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 0, descanso_escrito_ms: 0, modificado: 1_763_900_000_009, borrado: 0 },
+        { id: id(306), bloque_id: id(205), ronda: 1, orden: 2, ejercicio_id: 'dominadas', repeticiones: 8, peso_g: 10_000, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 90_000, descanso_escrito_ms: 90_000, modificado: 1_763_900_000_009, borrado: 0 },
+        { id: id(307), bloque_id: id(202), ronda: 2, orden: 1, ejercicio_id: 'press-banca', repeticiones: 10, peso_g: 62_500, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 120_000, descanso_escrito_ms: 120_000, modificado: 1_763_900_000_001, borrado: 0 },
+        { id: id(308), bloque_id: id(202), ronda: 3, orden: 1, ejercicio_id: 'press-banca', repeticiones: 8, peso_g: 65_000, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: null, descanso_escrito_ms: null, modificado: 1_763_900_000_001, borrado: 0 },
+        { id: id(309), bloque_id: id(205), ronda: 2, orden: 1, ejercicio_id: id(403), repeticiones: 20, peso_g: null, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 0, descanso_escrito_ms: 0, modificado: 1_763_900_000_009, borrado: 0 },
+        { id: id(310), bloque_id: id(205), ronda: 2, orden: 2, ejercicio_id: 'dominadas', repeticiones: 6, peso_g: 10_000, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: null, descanso_escrito_ms: null, modificado: 1_763_900_000_009, borrado: 0 },
+        { id: id(311), bloque_id: id(201), ronda: 1, orden: 1, ejercicio_id: id(401), repeticiones: null, peso_g: null, tiempo_ms: null, distancia_m: 5000, calorias: null, descanso_ms: 60_000, descanso_escrito_ms: 60_000, modificado: 1_763_900_000_001, borrado: 0 },
+        { id: id(312), bloque_id: id(201), ronda: 1, orden: 2, ejercicio_id: id(401), repeticiones: null, peso_g: null, tiempo_ms: null, distancia_m: null, calorias: 50, descanso_ms: null, descanso_escrito_ms: null, modificado: 1_763_900_000_001, borrado: 0 },
       ]);
       expect(db.mirar('SELECT * FROM ejercicio WHERE propio = 1 ORDER BY id')).toEqual([
         { id: id(401), nombre: ` \t${'\u{1D538}'.repeat(80)}\r\n`, grupo: `a_${'b'.repeat(28)}`, usa_repeticiones: 1, usa_peso: 1, usa_tiempo: 1, usa_distancia: 1, usa_calorias: 1, propio: 1, modificado: 1_763_900_000_003, borrado: 0 },
@@ -1777,12 +1831,12 @@ describe.each(['real', 'integer'] as const)('La copia fijada de la versión 1, c
   });
 });
 
-describe.each(['real', 'integer'] as const)('La copia de la versión 1 tal como la escribe hoy la app, con los números como en %s', (enteros) => {
+describe.each(['real', 'integer'] as const)('La copia de la versión 1 tal como la escribía la app, con los números como en %s', (enteros) => {
   // copia-v1-de-la-app.json tampoco se cambia nunca. La escribieron las
   // funciones de la app, sin espacios y con identificadores de verdad: un
   // entreno del gimnasio con el calentamiento en la cinta, sin los minutos, y
-  // sin ejercicios propios ni ajustes que viajen, que es como salen hoy todas
-  // las copias, porque la app aún no los crea.
+  // sin ejercicios propios ni ajustes que viajen, que es como salían todas las
+  // copias, porque la app no los creaba.
   const TEXTO = readFileSync(join(__dirname, 'copia-v1-de-la-app.json'), 'utf8');
   const PERSONA = '01a209ac-0c46-7349-8f03-6874589d0597';
   const ENTRENO = '01a209ac-0c40-7544-98f4-5bafa11b743c';
@@ -1810,13 +1864,13 @@ describe.each(['real', 'integer'] as const)('La copia de la versión 1 tal como 
         { id: ENTRENO, disciplina: 'gimnasio', fecha: '2026-11-23', hora: '18:30', duracion_ms: 3_900_000, esfuerzo: 7, notas: null, modificado: MODIFICADO, borrado: 0 },
       ]);
       expect(db.mirar('SELECT * FROM bloque ORDER BY id')).toEqual([
-        { id: CINTA, entreno_id: ENTRENO, orden: 1, metros_corridos: 2000, tiempo_ms: null, descanso_ms: null, modificado: MODIFICADO, borrado: 0 },
-        { id: PRESS, entreno_id: ENTRENO, orden: 2, metros_corridos: null, tiempo_ms: null, descanso_ms: null, modificado: MODIFICADO, borrado: 0 },
+        { id: CINTA, entreno_id: ENTRENO, orden: 1, metros_corridos: 2000, tiempo_ms: null, descanso_ms: null, descanso_escrito_ms: null, modificado: MODIFICADO, borrado: 0 },
+        { id: PRESS, entreno_id: ENTRENO, orden: 2, metros_corridos: null, tiempo_ms: null, descanso_ms: null, descanso_escrito_ms: null, modificado: MODIFICADO, borrado: 0 },
       ]);
       expect(db.mirar('SELECT * FROM serie ORDER BY id')).toEqual([
-        { id: SERIES[0], bloque_id: PRESS, ronda: 1, orden: 1, ejercicio_id: 'press-banca', repeticiones: 10, peso_g: 60_000, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 120_000, modificado: MODIFICADO, borrado: 0 },
-        { id: SERIES[1], bloque_id: PRESS, ronda: 2, orden: 1, ejercicio_id: 'press-banca', repeticiones: 8, peso_g: 62_500, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 120_000, modificado: MODIFICADO, borrado: 0 },
-        { id: SERIES[2], bloque_id: PRESS, ronda: 3, orden: 1, ejercicio_id: 'press-banca', repeticiones: 6, peso_g: 65_000, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: null, modificado: MODIFICADO, borrado: 0 },
+        { id: SERIES[0], bloque_id: PRESS, ronda: 1, orden: 1, ejercicio_id: 'press-banca', repeticiones: 10, peso_g: 60_000, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 120_000, descanso_escrito_ms: 120_000, modificado: MODIFICADO, borrado: 0 },
+        { id: SERIES[1], bloque_id: PRESS, ronda: 2, orden: 1, ejercicio_id: 'press-banca', repeticiones: 8, peso_g: 62_500, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: 120_000, descanso_escrito_ms: 120_000, modificado: MODIFICADO, borrado: 0 },
+        { id: SERIES[2], bloque_id: PRESS, ronda: 3, orden: 1, ejercicio_id: 'press-banca', repeticiones: 6, peso_g: 65_000, tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: null, descanso_escrito_ms: null, modificado: MODIFICADO, borrado: 0 },
       ]);
       expect(db.mirar('SELECT * FROM ejercicio WHERE propio = 1')).toEqual([]);
       // El móvil estrena su persona y recuerda la de la copia; no hay más ajustes.
@@ -1863,7 +1917,7 @@ describe.each(['real', 'integer'] as const)('La copia de la versión 1 de un mó
   });
 });
 
-describe.each(['real', 'integer'] as const)('La copia de la versión 1 con borrados, como la escribe la app desde el commit 2a del paso 4, con los números como en %s', (enteros) => {
+describe.each(['real', 'integer'] as const)('La copia de la versión 1 con borrados, como la escribía la app desde el commit 2a del paso 4, con los números como en %s', (enteros) => {
   // copia-v1-con-borrados.json tampoco se cambia nunca. La escribieron las
   // funciones de la app el 25 de noviembre de 2026, cuando los entrenos
   // borrados dejaron de viajar con sus notas y sus bloques: un entreno del
@@ -1877,7 +1931,7 @@ describe.each(['real', 'integer'] as const)('La copia de la versión 1 con borra
   const [PRESS, CON_REMO] = ['01a2125c-c782-70e6-8bd9-6458f6153d83', '01a2125c-c785-7755-b3b2-15112c6eada6'];
   const SERIES = ['01a2125c-c783-70b5-9a06-e84e1bf4ca8e', '01a2125c-c784-7247-a919-0a21e38622b4', '01a2125c-c786-7078-b5e4-14913f3ae96c'];
   const MODIFICADO = 1_795_604_703_918;
-  const sinMedir = { tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: null, modificado: MODIFICADO, borrado: 0 };
+  const sinMedir = { tiempo_ms: null, distancia_m: null, calorias: null, descanso_ms: null, descanso_escrito_ms: null, modificado: MODIFICADO, borrado: 0 };
 
   it('no ha cambiado, en un móvil vacío deja exactamente estas filas, y al exportarla otra vez sus entrenos salen igual', async () => {
     expect(huella(TEXTO)).toBe('01a3a324ba80e8');
@@ -1913,8 +1967,8 @@ describe.each(['real', 'integer'] as const)('La copia de la versión 1 con borra
         { id: BORRADO, disciplina: 'gimnasio', fecha: '2026-11-22', hora: '08:00', duracion_ms: 1_800_000, esfuerzo: 4, notas: null, modificado: 1_795_604_790_250, borrado: 1 },
       ]);
       expect(db.mirar('SELECT * FROM bloque ORDER BY id')).toEqual([
-        { id: PRESS, entreno_id: VIVO, orden: 1, metros_corridos: null, tiempo_ms: null, descanso_ms: null, modificado: MODIFICADO, borrado: 0 },
-        { id: CON_REMO, entreno_id: VIVO, orden: 2, metros_corridos: null, tiempo_ms: null, descanso_ms: null, modificado: MODIFICADO, borrado: 0 },
+        { id: PRESS, entreno_id: VIVO, orden: 1, metros_corridos: null, tiempo_ms: null, descanso_ms: null, descanso_escrito_ms: null, modificado: MODIFICADO, borrado: 0 },
+        { id: CON_REMO, entreno_id: VIVO, orden: 2, metros_corridos: null, tiempo_ms: null, descanso_ms: null, descanso_escrito_ms: null, modificado: MODIFICADO, borrado: 0 },
       ]);
       expect(db.mirar('SELECT * FROM serie ORDER BY id')).toEqual([
         { id: SERIES[0], bloque_id: PRESS, ronda: 1, orden: 1, ejercicio_id: 'press-banca', repeticiones: 10, peso_g: 50_000, ...sinMedir },
@@ -1962,6 +2016,202 @@ describe.each(['real', 'integer'] as const)('La copia de la versión 1 con borra
   });
 });
 
+describe.each(['real', 'integer'] as const)('La copia fijada de la versión 2, con los números como en %s', (enteros) => {
+  // copia-v2.json tampoco se cambia nunca. Es copia-v1.json con lo que añade la
+  // versión 2: el descanso escrito de cada bloque y de cada serie. A veces es
+  // el mismo que el que vale y a veces es otro o falta, y también va en 0 y en
+  // un día, sus límites.
+  const deLasPruebas = (fichero: string) => readFileSync(join(__dirname, fichero), 'utf8');
+  const TEXTO = deLasPruebas('copia-v2.json');
+  const id = (n: number) => `019a0000-0000-7000-8000-${String(n).padStart(12, '0')}`;
+  const ESCRITOS = new Map<unknown, number | null>([
+    [id(201), 86_400_000],
+    [id(202), 120_000],
+    [id(203), 0],
+    [id(204), 90_000],
+    [id(205), null],
+    [id(206), null],
+    [id(301), 86_400_000],
+    [id(302), 120_000],
+    [id(303), 0],
+    [id(304), 45_000],
+    [id(305), 0],
+    [id(306), 120_000],
+    [id(307), 120_000],
+    [id(308), 120_000],
+    [id(309), 0],
+    [id(310), 120_000],
+    [id(311), null],
+    [id(312), null],
+    // De los 1000 bloques de carrera, la mitad con el descanso que vale y la otra mitad con otro. El segundo
+    // no lleva el escrito, y el último, ninguno de los dos.
+    ...Array.from({ length: 1000 }, (_, n): [string, number | null] => [
+      id(1001 + n),
+      n === 1 || n === 999 ? null : n % 2 === 0 ? 20_000 : 30_000,
+    ]),
+  ]);
+
+  it('no ha cambiado, y en un móvil vacío deja las mismas filas que la de la versión 1, con sus descansos escritos', async () => {
+    expect(huella(TEXTO)).toBe('1e52f9e0b5c76b');
+    const conLa1 = await abrirBasePreparada({ enteros });
+    const conLa2 = await abrirBasePreparada({ enteros });
+    try {
+      const copia = leerCopia(TEXTO);
+      expect(copia).toMatchObject({ version: 2, app: '1.0.0', base: 2, catalogo: 2, exportado: 0 });
+      const deLa1 = await importar(conLa1, leerCopia(deLasPruebas('copia-v1.json')), { ahora: T0, esMia: true });
+      expect(await importar(conLa2, copia, { ahora: T0, esMia: true })).toEqual(deLa1);
+
+      // Las de la versión 1 están fijadas arriba, una a una.
+      const [entrenos, bloques, series, ...resto] = loQueViaja(conLa1) as Record<string, unknown>[][];
+      const conElSuyo = (fila: Record<string, unknown>) => ({ ...fila, descanso_escrito_ms: ESCRITOS.get(fila.id) });
+      expect([...ESCRITOS.keys()].sort()).toEqual([...bloques, ...series].map((fila) => fila.id).sort());
+      expect(loQueViaja(conLa2)).toEqual([entrenos, bloques.map(conElSuyo), series.map(conElSuyo), ...resto]);
+      expect(await ajuste(conLa2, 'local.personas')).toEqual(await ajuste(conLa1, 'local.personas'));
+    } finally {
+      conLa1.cerrar();
+      conLa2.cerrar();
+    }
+  });
+});
+
+describe.each(['real', 'integer'] as const)('La copia de la versión 2 tal como la escribe la app, con los números como en %s', (enteros) => {
+  // copia-v2-de-la-app.json tampoco se cambia nunca. La escribieron las
+  // funciones de la app el 24 de diciembre de 2026: un entreno del gimnasio
+  // apuntado con el editor, con la cinta, un press banca de tres series, un
+  // peso muerto de una sola serie, que solo guarda su descanso como escrito, y
+  // una superserie de dos vueltas; y un entreno borrado, sin notas ni bloques.
+  const TEXTO = readFileSync(join(__dirname, 'copia-v2-de-la-app.json'), 'utf8');
+  const PERSONA = '01a2a92f-bbb0-7795-9b8f-3506498536d8';
+  const [VIVO, BORRADO] = ['01a2a924-8405-772f-abd6-aa6440c3448e', '01a2a924-846e-720d-a157-6013b1fc02b5'];
+  const [CINTA, PRESS, MUERTO, SUPERSERIE] = [
+    '01a2a924-840c-73e3-988f-c6c36012c6f5',
+    '01a2a924-8413-7720-9487-c4542e530cc2',
+    '01a2a924-842f-7651-805e-7343d3aef519',
+    '01a2a924-843d-7159-bb3f-395f5978790b',
+  ];
+  const DEL_PRESS = ['01a2a924-841a-75e7-8177-ec43901fa9a5', '01a2a924-8421-7493-bceb-f5243b276967', '01a2a924-8428-7268-9c03-21da1e65135b'];
+  const DEL_MUERTO = '01a2a924-8436-7795-9022-03fdce01600c';
+  const ZANCADAS = ['01a2a924-8444-73fa-b2f3-6831b1a47942', '01a2a924-844b-7696-adf4-5453e1199331'];
+  const PLANCHAS = ['01a2a924-8459-7392-95ab-b983c7fa7e48', '01a2a924-8460-7295-af3c-6cbae7875b3e'];
+  const MODIFICADO = 1_798_134_072_423;
+  const sinMedir = { tiempo_ms: null, distancia_m: null, calorias: null, modificado: MODIFICADO, borrado: 0 };
+
+  it('no ha cambiado, en un móvil vacío deja exactamente estas filas, y al exportarla otra vez sus entrenos salen igual', async () => {
+    expect(huella(TEXTO)).toBe('1e32e04effb523');
+    const db = await abrirBasePreparada({ enteros });
+    try {
+      const copia = leerCopia(TEXTO);
+      expect(copia).toMatchObject({ version: 2, app: '1.0.0', base: 2, catalogo: 2, exportado: 1_798_134_807_465, persona: PERSONA, ejercicios: [], ajustes: [] });
+      const nada = { nuevos: 0, actualizados: 0, borrados: 0, sinCambios: 0 };
+      expect(await importar(db, copia, { ahora: T0, esMia: true })).toEqual({
+        entrenos: { ...nada, nuevos: 1, sinCambios: 1 },
+        ejercicios: nada,
+        ajustes: nada,
+        persona: 'desconocida',
+        preguntar: true,
+      });
+      expect(db.mirar('SELECT * FROM entreno ORDER BY id')).toEqual([
+        { id: VIVO, disciplina: 'gimnasio', fecha: '2026-12-24', hora: '18:30', duracion_ms: 3_900_000, esfuerzo: 7, notas: 'Con la barra nueva', modificado: MODIFICADO, borrado: 0 },
+        { id: BORRADO, disciplina: 'gimnasio', fecha: '2026-12-22', hora: '08:15', duracion_ms: 1_200_000, esfuerzo: 4, notas: null, modificado: 1_798_134_167_458, borrado: 1 },
+      ]);
+      expect(db.mirar('SELECT * FROM bloque ORDER BY orden')).toEqual([
+        { id: CINTA, entreno_id: VIVO, orden: 1, metros_corridos: 2000, tiempo_ms: 720_000, descanso_ms: 120_000, descanso_escrito_ms: 120_000, modificado: MODIFICADO, borrado: 0 },
+        { id: PRESS, entreno_id: VIVO, orden: 2, metros_corridos: null, tiempo_ms: null, descanso_ms: 90_000, descanso_escrito_ms: 90_000, modificado: MODIFICADO, borrado: 0 },
+        { id: MUERTO, entreno_id: VIVO, orden: 3, metros_corridos: null, tiempo_ms: null, descanso_ms: 0, descanso_escrito_ms: 0, modificado: MODIFICADO, borrado: 0 },
+        { id: SUPERSERIE, entreno_id: VIVO, orden: 4, metros_corridos: null, tiempo_ms: null, descanso_ms: null, descanso_escrito_ms: null, modificado: MODIFICADO, borrado: 0 },
+      ]);
+      expect(db.mirar('SELECT s.* FROM serie AS s JOIN bloque AS b ON b.id = s.bloque_id ORDER BY b.orden, s.ronda, s.orden')).toEqual([
+        { id: DEL_PRESS[0], bloque_id: PRESS, ronda: 1, orden: 1, ejercicio_id: 'press-banca', repeticiones: 10, peso_g: 60_000, ...sinMedir, descanso_ms: 120_000, descanso_escrito_ms: 120_000 },
+        { id: DEL_PRESS[1], bloque_id: PRESS, ronda: 2, orden: 1, ejercicio_id: 'press-banca', repeticiones: 8, peso_g: 62_500, ...sinMedir, descanso_ms: 120_000, descanso_escrito_ms: 120_000 },
+        { id: DEL_PRESS[2], bloque_id: PRESS, ronda: 3, orden: 1, ejercicio_id: 'press-banca', repeticiones: 6, peso_g: 65_000, ...sinMedir, descanso_ms: null, descanso_escrito_ms: 120_000 },
+        { id: DEL_MUERTO, bloque_id: MUERTO, ronda: 1, orden: 1, ejercicio_id: 'peso-muerto', repeticiones: 5, peso_g: 100_000, ...sinMedir, descanso_ms: null, descanso_escrito_ms: 180_000 },
+        { id: ZANCADAS[0], bloque_id: SUPERSERIE, ronda: 1, orden: 1, ejercicio_id: 'zancadas', repeticiones: 12, peso_g: 14_000, ...sinMedir, descanso_ms: 0, descanso_escrito_ms: 0 },
+        { id: PLANCHAS[0], bloque_id: SUPERSERIE, ronda: 1, orden: 2, ejercicio_id: 'plancha', repeticiones: null, peso_g: null, ...sinMedir, tiempo_ms: 60_000, descanso_ms: 90_000, descanso_escrito_ms: 90_000 },
+        { id: ZANCADAS[1], bloque_id: SUPERSERIE, ronda: 2, orden: 1, ejercicio_id: 'zancadas', repeticiones: 12, peso_g: 14_000, ...sinMedir, descanso_ms: 0, descanso_escrito_ms: 0 },
+        { id: PLANCHAS[1], bloque_id: SUPERSERIE, ronda: 2, orden: 2, ejercicio_id: 'plancha', repeticiones: null, peso_g: null, ...sinMedir, tiempo_ms: 45_000, descanso_ms: null, descanso_escrito_ms: 90_000 },
+      ]);
+      // El móvil estrena su persona y recuerda la de la copia.
+      const suya = await persona(db);
+      expect(typeof suya === 'string' && esUuidV7(suya)).toBe(true);
+      expect(suya).not.toBe(PERSONA);
+      expect(await ajuste(db, 'local.personas')).toEqual([PERSONA]);
+
+      expect((await copiar(db, T0 + 1000)).entrenos).toEqual(copia.entrenos);
+    } finally {
+      db.cerrar();
+    }
+  });
+});
+
+describe.each(['real', 'integer'] as const)('Una copia de la versión 1 en un móvil que ya guarda el descanso escrito, con los números como en %s', (enteros) => {
+  let db: BaseDePrueba;
+  let hyrox: Entreno;
+  beforeEach(async () => {
+    db = await abrirBasePreparada({ enteros });
+    hyrox = hyroxConDescansos(nuevoId);
+    await guardar(db, hyrox, T0);
+  });
+  afterEach(() => db.cerrar());
+
+  /** Lo que sabía del entreno la versión 1: los descansos escritos, sin medir ninguno y sin el de la última vuelta. */
+  const enLaVersion1 = (entreno: Entreno): Entreno => ({
+    ...entreno,
+    bloques: entreno.bloques.map((bloque) => ({
+      ...bloque,
+      descansoMs: bloque.descansoEscritoMs,
+      series: bloque.series.map((serie) => {
+        const escrito = serie.descansoMs === null ? null : serie.descansoEscritoMs;
+        return { ...serie, descansoMs: escrito, descansoEscritoMs: escrito };
+      }),
+    })),
+  });
+
+  /** La copia de otro móvil, sin actualizar, en el que se corrigieron las notas del mismo entreno. */
+  async function copiaDelOtroMovil(ahora: number): Promise<Copia> {
+    const otro = await abrirBasePreparada({ enteros });
+    try {
+      await guardar(otro, { ...enLaVersion1(hyrox), notas: 'Corregido en el otro' }, ahora);
+      const texto = JSON.stringify(comoLaVersion1(await copiar(otro)));
+      expect(texto).not.toContain('descanso_escrito_ms');
+      return leerCopia(texto);
+    } finally {
+      otro.cerrar();
+    }
+  }
+
+  it('si gana, el entreno se queda como en la copia: sin lo medido y sin el escrito de la última vuelta, que la versión 1 no llevaba', async () => {
+    expect(await importar(db, await copiaDelOtroMovil(T0 + 1000), { esMia: true })).toMatchObject({ entrenos: { actualizados: 1 } });
+    const leido = await puertaDe(db).leer((l) => leerEntreno(l, hyrox.id));
+    expect(leido).toEqual({ ...enLaVersion1(hyrox), notas: 'Corregido en el otro', modificado: T0 + 1000 });
+    // Sí que se pierde algo: el entreno del móvil no era ese.
+    expect(leido?.bloques).not.toEqual(hyrox.bloques);
+  });
+
+  it.each([
+    ['con el mismo sello', 0, true],
+    ['con un sello menor', -1000, true],
+    ['si es de otra persona, aunque se corrigiera después', 1000, false],
+  ])('%s, el entreno del móvil se queda con sus dos descansos', async (_, despues, esMia) => {
+    const antes = entrenosDe(db);
+    expect(await importar(db, await copiaDelOtroMovil(T0 + despues), { esMia })).toMatchObject({ entrenos: { actualizados: 0, sinCambios: 1 } });
+    expect(entrenosDe(db)).toEqual(antes);
+  });
+
+  it('lo que el móvil no tenía entra con el descanso de la copia también como escrito, aunque sea de otra persona', async () => {
+    const vacio = await abrirBasePreparada({ enteros });
+    try {
+      await importar(vacio, await copiaDelOtroMovil(T0 + 1000), { esMia: false });
+      expect(await puertaDe(vacio).leer((l) => leerEntreno(l, hyrox.id))).toEqual({
+        ...enLaVersion1(hyrox),
+        notas: 'Corregido en el otro',
+        modificado: SELLO_MINIMO,
+      });
+    } finally {
+      vacio.cerrar();
+    }
+  });
+});
+
 /** Lo más grande que acepta la base en cada columna, con 1000 bloques. */
 function maximo(propio: string): Entreno {
   return {
@@ -1978,11 +2228,12 @@ function maximo(propio: string): Entreno {
         metrosCorridos: 1_000_000,
         tiempoMs: 172_800_000,
         descansoMs: 86_400_000,
+        descansoEscritoMs: 86_400_000,
         series: [
-          { id: nuevoId(), ronda: 1000, orden: 1000, ejercicioId: propio, repeticiones: 10_000, pesoG: 1_000_000, tiempoMs: 86_400_000, distanciaM: 1_000_000, calorias: 10_000, descansoMs: 86_400_000 },
+          { id: nuevoId(), ronda: 1000, orden: 1000, ejercicioId: propio, repeticiones: 10_000, pesoG: 1_000_000, tiempoMs: 86_400_000, distanciaM: 1_000_000, calorias: 10_000, descansoMs: 86_400_000, descansoEscritoMs: 86_400_000 },
         ],
       },
-      ...Array.from({ length: 999 }, () => ({ id: nuevoId(), metrosCorridos: null, tiempoMs: null, descansoMs: null, series: [] })),
+      ...Array.from({ length: 999 }, () => ({ id: nuevoId(), metrosCorridos: null, tiempoMs: null, descansoMs: null, descansoEscritoMs: null, series: [] })),
     ],
   };
 }
@@ -2004,17 +2255,22 @@ function minimo(propio: string): Entreno {
         metrosCorridos: 1,
         tiempoMs: 1000,
         descansoMs: 0,
+        descansoEscritoMs: 0,
         series: [
-          { id: nuevoId(), ronda: 1, orden: 1, ejercicioId: propio, repeticiones: 1, pesoG: 1, tiempoMs: 1, distanciaM: 1, calorias: 1, descansoMs: 0 },
+          { id: nuevoId(), ronda: 1, orden: 1, ejercicioId: propio, repeticiones: 1, pesoG: 1, tiempoMs: 1, distanciaM: 1, calorias: 1, descansoMs: 0, descansoEscritoMs: 0 },
           // Una serie de cada medida sola.
-          { id: nuevoId(), ronda: 2, orden: 1, ejercicioId: propio, repeticiones: 1, pesoG: null, tiempoMs: null, distanciaM: null, calorias: null, descansoMs: null },
-          { id: nuevoId(), ronda: 2, orden: 2, ejercicioId: propio, repeticiones: null, pesoG: null, tiempoMs: 1, distanciaM: null, calorias: null, descansoMs: null },
-          { id: nuevoId(), ronda: 2, orden: 3, ejercicioId: propio, repeticiones: null, pesoG: null, tiempoMs: null, distanciaM: 1, calorias: null, descansoMs: null },
-          { id: nuevoId(), ronda: 2, orden: 4, ejercicioId: propio, repeticiones: null, pesoG: null, tiempoMs: null, distanciaM: null, calorias: 1, descansoMs: null },
+          { id: nuevoId(), ronda: 2, orden: 1, ejercicioId: propio, repeticiones: 1, pesoG: null, tiempoMs: null, distanciaM: null, calorias: null, descansoMs: null, descansoEscritoMs: null },
+          // Y un descanso solo, sin el otro.
+          { id: nuevoId(), ronda: 2, orden: 2, ejercicioId: propio, repeticiones: null, pesoG: null, tiempoMs: 1, distanciaM: null, calorias: null, descansoMs: null, descansoEscritoMs: 1 },
+          { id: nuevoId(), ronda: 2, orden: 3, ejercicioId: propio, repeticiones: null, pesoG: null, tiempoMs: null, distanciaM: 1, calorias: null, descansoMs: 1, descansoEscritoMs: null },
+          { id: nuevoId(), ronda: 2, orden: 4, ejercicioId: propio, repeticiones: null, pesoG: null, tiempoMs: null, distanciaM: null, calorias: 1, descansoMs: null, descansoEscritoMs: null },
         ],
       },
       // Una carrera con los metros y sin el tiempo, como la cinta sin minutos del editor.
-      { id: nuevoId(), metrosCorridos: 1, tiempoMs: null, descansoMs: null, series: [] },
+      { id: nuevoId(), metrosCorridos: 1, tiempoMs: null, descansoMs: null, descansoEscritoMs: null, series: [] },
+      // Y un descanso solo, sin el otro.
+      { id: nuevoId(), metrosCorridos: 1, tiempoMs: null, descansoMs: null, descansoEscritoMs: 1, series: [] },
+      { id: nuevoId(), metrosCorridos: 1, tiempoMs: null, descansoMs: 1, descansoEscritoMs: null, series: [] },
     ],
   };
 }

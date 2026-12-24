@@ -9,8 +9,9 @@ import { shareAsync } from 'expo-sharing';
 
 /**
  * Lo más que puede medir el archivo de una copia, 50 MB: diez años de
- * entrenos diarios no llegan a la mitad. Uno más grande no se lee, porque no
- * es una copia de Quimera y leerlo entero podría cerrar la app.
+ * entrenos diarios, con 20 series cada uno, no llegan a la mitad. Uno más
+ * grande no se lee, porque no es una copia de Quimera y leerlo entero podría
+ * cerrar la app.
  */
 export const TAMANO_MAXIMO = 50 * 1024 * 1024;
 

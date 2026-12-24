@@ -166,4 +166,22 @@ BEGIN
    WHERE bloque_id IN (SELECT id FROM bloque WHERE entreno_id = NEW.id);
 END;
 `,
+  // 2. El descanso escrito, al lado del de verdad (paso 5). Desde aquí,
+  // descanso_ms es el descanso que vale: el de verdad, si se midió o se
+  // corrigió, y si no, el escrito. descanso_escrito_ms es el que tenía escrito
+  // el ejercicio, de donde saldrá la cuenta atrás del descanso la próxima vez.
+  // Detrás de la última vuelta de un bloque, el de verdad es el del bloque, así
+  // que el descanso_ms de su serie es NULL, como antes, pero su
+  // descanso_escrito_ms lleva el de entre series, como en las demás vueltas.
+  // Hasta aquí todos los descansos eran escritos: se copian tal cual. El de
+  // entre series de la última vuelta no se guardaba, así que en los entrenos de
+  // antes su descanso_escrito_ms se queda en NULL.
+  // La explicación va aquí, y no dentro del SQL, porque a una migración que ya
+  // se ha aplicado no se le puede cambiar ni un comentario.
+  `
+ALTER TABLE bloque ADD COLUMN descanso_escrito_ms INTEGER CHECK (descanso_escrito_ms BETWEEN 0 AND 86400000);
+ALTER TABLE serie ADD COLUMN descanso_escrito_ms INTEGER CHECK (descanso_escrito_ms BETWEEN 0 AND 86400000);
+UPDATE bloque SET descanso_escrito_ms = descanso_ms WHERE descanso_ms IS NOT NULL;
+UPDATE serie SET descanso_escrito_ms = descanso_ms WHERE descanso_ms IS NOT NULL;
+`,
 ];
