@@ -9,7 +9,7 @@ import { useHoy } from '@/componentes/useHoy';
 import { leerAjuste, quitarAjusteLocalEn } from '@/datos/ajustes';
 import { leerEjerciciosPorClave, type Ejercicio } from '@/datos/ejercicios';
 import { NOMBRE_DE_DISCIPLINA, borrarEntrenoEn, leerEntreno, type EntrenoGuardado } from '@/datos/entrenos';
-import { fechaEnFrase } from '@/datos/fechas';
+import { deQueDia } from '@/datos/fechas';
 import { usePuerta } from '@/datos/usarBase';
 import { claveDeCorreccion, leerBorrador } from '@/gimnasio/editor';
 import { BloqueGuardado } from '@/historial/BloqueGuardado';
@@ -113,9 +113,7 @@ export default function DetalleDelEntreno() {
         return correccion;
       })
       .then((correccion) => {
-        const cuando = fechaEnFrase(guardado.fecha, hoy);
-        const de = cuando === 'hoy' || cuando === 'ayer' ? `de ${cuando}` : `del ${cuando}`;
-        avisarDelBorrado({ id: guardado.id, aviso: `Entreno ${de} borrado`, correccion });
+        avisarDelBorrado({ id: guardado.id, aviso: `Entreno ${deQueDia(guardado.fecha, hoy)} borrado`, correccion });
         router.dismissTo('/historial');
       })
       .catch((e: unknown) => {

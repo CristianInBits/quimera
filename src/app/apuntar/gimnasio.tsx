@@ -1,75 +1,58 @@
-import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import {
-  AccessibilityInfo,
-  Alert,
-  AppState,
-  Dimensions,
-  Keyboard,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  useWindowDimensions,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Alert, AppState, BackHandler, Keyboard, Platform, StyleSheet, Text, View } from 'react-native';
 
-import { AvisoDeshacer } from '@/componentes/AvisoDeshacer';
-import { Boton } from '@/componentes/Boton';
-import { CampoDeFecha } from '@/componentes/CampoDeFecha';
-import { EvitarTeclado } from '@/componentes/EvitarTeclado';
-import { TarjetaDeEsfuerzo } from '@/componentes/TarjetaDeEsfuerzo';
+import { BotonDeCabecera } from '@/componentes/BotonDeCabecera';
 import { TituloConMarca } from '@/componentes/TituloConMarca';
+import { useEspera } from '@/componentes/useEspera';
 import { useHoy } from '@/componentes/useHoy';
 import { leerAjuste, ponerAjusteEn, quitarAjusteLocalEn } from '@/datos/ajustes';
 import { GRUPOS_DEL_GIMNASIO } from '@/datos/catalogo';
 import { leerEjercicios, leerEjerciciosPorClave, type Ejercicio } from '@/datos/ejercicios';
 import { EntrenoCambiado, EntrenoNoValido, guardarEntrenoEn, huellaDelEntreno, leerEntreno } from '@/datos/entrenos';
+import { fechaAlEmpezar, fechaDeInstante, horaDeInstante } from '@/datos/fechas';
 import { nuevoId } from '@/datos/movil';
 import { usePuerta } from '@/datos/usarBase';
-import { BloqueDeEjercicio } from '@/gimnasio/BloqueDeEjercicio';
-import { CarreraEnCinta } from '@/gimnasio/CarreraEnCinta';
+import {
+  acabar,
+  ajustar,
+  alDia,
+  apuntarCarrera,
+  entrenar,
+  hacerAhora,
+  loQueToca,
+  loUltimo,
+  otraCarrera,
+  otroEjercicio,
+  seDaPorCorrida,
+  sinLoQueNoSeMarco,
+} from '@/gimnasio/directo';
 import {
   CLAVE_DEL_BORRADOR,
-  MINUTOS_MEDIDOS_MINIMOS,
-  anadirCarrera,
   anadirEjercicio,
-  cambiarEntreno,
-  carrerasFueraDeLoMedido,
   claveDeCorreccion,
   comoEntrenoNuevo,
-  elegirDia,
-  elegirHora,
   empezarAhoraSiVacio,
   entrenoNuevo,
   leerBorrador,
-  minutosMedidos,
   nombresDeLosBloques,
   paraCorregir,
-  textoDeMinutos,
   tieneAlgo,
   validar,
   type EntrenoEnEdicion,
 } from '@/gimnasio/editor';
+import { Entrenar } from '@/gimnasio/Entrenar';
+import { ListaDelEntreno, type PorDonde } from '@/gimnasio/ListaDelEntreno';
+import { MinutosEntrenando } from '@/gimnasio/MinutosEntrenando';
 import { SelectorDeEjercicio } from '@/gimnasio/SelectorDeEjercicio';
-import { coloresDelCursor, usePaleta } from '@/tema/colores';
-import { datos, espacio, radio, texto, titulos } from '@/tema/medidas';
+import { antesDeGuardar, avisoDeHacerAhora } from '@/gimnasio/textosDeEntrenar';
+import { usePaleta } from '@/tema/colores';
+import { texto } from '@/tema/medidas';
 
 type Cambio = (e: EntrenoEnEdicion) => EntrenoEnEdicion;
 
-/** La letra de la duración, como la de los campos con pasos. */
-const LETRA_DE_LA_DURACION = 22;
-
-/**
- * El ancho de la caja de la duración: 96, como en la maqueta, o lo que pidan
- * tres cifras con la letra del sistema muy grande, con su borde y su relleno.
- * Una cifra en negrita mide algo menos de 0,58 de su letra.
- */
-function anchoDeLaDuracion(fontScale: number): number {
-  return Math.max(96, 3 * 0.58 * LETRA_DE_LA_DURACION * fontScale + 2 * (2 + espacio[1]));
-}
+/** Lo que dice el lector de pantalla al volver de «Entrenar» a la lista. */
+const LA_LISTA = 'Lista del entreno.';
 
 /**
  * Apuntar un entreno de gimnasio, en directo o después, o corregir uno ya
@@ -77,6 +60,13 @@ function anchoDeLaDuracion(fontScale: number): number {
  * como borrador en este móvil, así que cerrar la app no pierde nada: al volver,
  * el entreno sigue donde estaba. Cada corrección tiene su propio borrador,
  * aparte del entreno nuevo a medias.
+ *
+ * Se ve de dos formas, sobre el mismo entreno y el mismo borrador: la lista
+ * (ListaDelEntreno), para prepararlo, apuntarlo o corregirlo, y «Entrenar», que
+ * lo lleva serie a serie (Entrenar). Con un entreno en marcha se abre «Entrenar»,
+ * y de una a otra se va con «Lista» y «Seguir entrenando». Aquí está lo que
+ * comparten: el entreno, su borrador, guardarlo, la cabecera, el selector y el
+ * aviso de deshacer.
  */
 export default function ApuntarGimnasio() {
   const { corregir } = useLocalSearchParams<{ corregir?: string }>();
@@ -85,28 +75,33 @@ export default function ApuntarGimnasio() {
   const clave = corregir === undefined ? CLAVE_DEL_BORRADOR : claveDeCorreccion(corregir);
   const puerta = usePuerta();
   const paleta = usePaleta();
-  const cursor = coloresDelCursor(paleta, Platform.OS === 'android' ? 'android' : 'ios');
   const hoy = useHoy();
-  // Lo que tapan las barras del sistema: la pantalla llega hasta abajo, por
-  // detrás de la barra de navegación de Android y de la raya del iPhone.
-  const margenes = useSafeAreaInsets();
   const color = paleta.disciplina.gimnasio.texto;
   const [elegibles, setElegibles] = useState<Ejercicio[] | null>(null);
   const [retirados, setRetirados] = useState<Ejercicio[]>([]);
   const [entreno, setEntreno] = useState<EntrenoEnEdicion | null>(null);
   const [elegida, setElegida] = useState<string | null>(null);
-  const [eligiendo, setEligiendo] = useState(false);
+  // Entrenando, si la persona ha vuelto a la lista. Sin nada en marcha siempre se ve la lista.
+  const [enLaLista, setEnLaLista] = useState(false);
+  const [porDonde, setPorDonde] = useState<PorDonde>('el principio');
+  // Desde dónde se abrió el selector sigue ahí al cerrarlo, para que no cambie mientras se va.
+  const [selector, setSelector] = useState<{ abierto: boolean; para: 'la lista' | 'entrenar' }>({
+    abierto: false,
+    para: 'la lista',
+  });
+  // «Acabar», en la cabecera, queda debajo del «Cerrar» del selector, que en Android se quita en el
+  // acto: no hace caso durante medio segundo. Lo de debajo de la cabecera lleva SinDobleToque.
+  const quieta = useEspera(String(selector.abierto));
   const [errores, setErrores] = useState<string[]>([]);
   const [guardando, setGuardando] = useState(false);
   const [sinBorrador, setSinBorrador] = useState(false);
   const [apartado, setApartado] = useState(false);
-  const [deshacer, setDeshacer] = useState<{ texto: string; anterior: EntrenoEnEdicion } | null>(null);
-  // Lo que deja libre abajo el aviso de deshacer, además de los 32: su alto y 16 de aire. Al irse
-  // el aviso no se quita enseguida, sino al subir la lista, cuando ya no se ve: si encogiera con la
-  // lista al final, en Android la lista saltaría bajo el dedo, y un toque en Guardar caería en las
-  // notas.
-  const [libreDelAviso, setLibreDelAviso] = useState(0);
-  const { fontScale } = useWindowDimensions();
+  const [deshacer, setDeshacer] = useState<{
+    texto: string;
+    vez: number;
+    yAhora?: string;
+    anterior: EntrenoEnEdicion;
+  } | null>(null);
   // Al corregir, si el entreno cambió o se borró mientras tanto, se puede guardar como uno nuevo.
   const [cambiado, setCambiado] = useState(false);
   // El borrador no se escribe hasta el primer cambio: abrir una corrección y salir sin tocar nada no deja borrador.
@@ -116,8 +111,6 @@ export default function ApuntarGimnasio() {
   // Lo último que falta por guardar como borrador, y lo último que se ve.
   const pendiente = useRef<EntrenoEnEdicion | null>(null);
   const ultimo = useRef<EntrenoEnEdicion | null>(null);
-  const lista = useRef<ComponentRef<typeof ScrollView>>(null);
-  const desplazado = useRef(0);
 
   useEffect(() => {
     let vivo = true;
@@ -160,7 +153,7 @@ export default function ApuntarGimnasio() {
         } else {
           setElegibles(leido.elegibles);
           setRetirados([...leido.porClave.values()]);
-          setEntreno(leido.inicial ?? entrenoNuevo(nuevoId, new Date()));
+          setEntreno(leido.inicial === null ? entrenoNuevo(nuevoId, new Date()) : alDia(leido.inicial, Date.now()));
           setApartado(leido.ilegible !== undefined);
         }
       })
@@ -188,6 +181,13 @@ export default function ApuntarGimnasio() {
     [puerta, clave],
   );
 
+  /** Escribe ya el último cambio, si todavía no se ha escrito. */
+  const guardarLoPendiente = useCallback(() => {
+    const e = pendiente.current;
+    pendiente.current = null;
+    if (e !== null && !cerrado.current) void guardarBorrador(e);
+  }, [guardarBorrador]);
+
   // El borrador se escribe un momento después del último cambio, y también al
   // salir de la pantalla, para no perder lo último que se tecleó.
   useEffect(() => {
@@ -195,34 +195,36 @@ export default function ApuntarGimnasio() {
     ultimo.current = entreno;
     if (cerrado.current || !tocado.current) return;
     pendiente.current = entreno;
-    const temporizador = setTimeout(() => {
-      const e = pendiente.current;
-      pendiente.current = null;
-      if (e !== null && !cerrado.current) void guardarBorrador(e);
-    }, 400);
+    const temporizador = setTimeout(guardarLoPendiente, 400);
     return () => clearTimeout(temporizador);
-  }, [entreno, guardarBorrador]);
+  }, [entreno, guardarLoPendiente]);
 
-  useEffect(
-    () => () => {
-      const e = pendiente.current;
-      if (e !== null && !cerrado.current) void guardarBorrador(e);
-    },
-    [guardarBorrador],
-  );
+  useEffect(() => () => guardarLoPendiente(), [guardarLoPendiente]);
 
   useEffect(() => {
-    if (errores.length > 0) AccessibilityInfo.announceForAccessibility(errores[0]);
+    if (errores.length > 0) AccessibilityInfo.announceForAccessibility(errores.join(' '));
   }, [errores]);
 
-  // Al volver a la app, un editor que se quedó vacío de otro rato enseña el día y la hora de
-  // ahora: si no, al elegir uno de los dos, el otro se quedaría en el de cuando se abrió.
+  // Al irse la app se escribe ya lo último, como la serie que se marca justo antes de bloquear el
+  // móvil: Android para los temporizadores y puede cerrarla. Al volver, un editor que se quedó
+  // vacío de otro rato enseña el día y la hora de ahora: si no, al elegir uno de los dos, el otro
+  // se quedaría en el de cuando se abrió. Y uno que se quedó en marcha hace horas deja de estarlo, y
+  // se quitan el selector y el aviso de deshacer, que lo pondrían otra vez en marcha. El aviso, también
+  // si se acabó antes de irse.
   useEffect(() => {
     const suscripcion = AppState.addEventListener('change', (estado) => {
-      if (estado === 'active') setEntreno((e) => (e === null ? e : empezarAhoraSiVacio(e, new Date())));
+      if (estado !== 'active') {
+        guardarLoPendiente();
+        return;
+      }
+      const ahora = Date.now();
+      const deHaceHoras = (e: EntrenoEnEdicion | null) => e !== null && e.directo !== null && alDia(e, ahora).directo === null;
+      if (deHaceHoras(ultimo.current)) setSelector((s) => ({ ...s, abierto: false }));
+      setDeshacer((d) => (d !== null && deHaceHoras(d.anterior) ? null : d));
+      setEntreno((e) => (e === null ? e : alDia(empezarAhoraSiVacio(e, new Date()), ahora)));
     });
     return () => suscripcion.remove();
-  }, []);
+  }, [guardarLoPendiente]);
 
   const cambiar = useCallback((cambio: Cambio) => {
     tocado.current = true;
@@ -230,18 +232,54 @@ export default function ApuntarGimnasio() {
     setErrores([]);
   }, []);
 
-  /**
-   * Desplaza lo justo para que se vea entera una franja de la ventana, como el
-   * panel de una serie, por encima de la barra del sistema y del aviso de deshacer.
-   */
-  const asegurarVisible = useCallback(
-    (desdeArriba: number, alto: number) => {
-      const tapado = margenes.bottom + espacio[4] + (deshacer === null ? 0 : libreDelAviso);
-      const sobra = desdeArriba + alto - (Dimensions.get('window').height - tapado);
-      if (sobra > 0) lista.current?.scrollTo({ y: desplazado.current + sobra, animated: true });
-    },
-    [margenes.bottom, deshacer, libreDelAviso],
+  const entrenando = entreno !== null && entreno.directo !== null && !enLaLista;
+
+  // Al volver de «Entrenar» a la lista, el lector de pantalla lo dice, porque el título no cambia. Si
+  // sale con un aviso de deshacer, lo dice él: detrás del suyo, si se ha tocado «Lista».
+  const seEntrenaba = useRef(false);
+  useEffect(() => {
+    if (seEntrenaba.current && !entrenando && deshacer === null) AccessibilityInfo.announceForAccessibility(LA_LISTA);
+    seEntrenaba.current = entrenando;
+  }, [entrenando, deshacer]);
+
+  /** «Lista», y el botón atrás de Android: la lista, por el ejercicio en el que se está. */
+  const verLaLista = useCallback(() => {
+    if (entreno === null) return;
+    Keyboard.dismiss();
+    const p = loQueToca(entreno) ?? loUltimo(entreno);
+    setPorDonde(p === null ? 'el principio' : { bloque: entreno.bloques[p.b].id });
+    setDeshacer((antes) => antes && { ...antes, yAhora: LA_LISTA });
+    setEnLaLista(true);
+  }, [entreno]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!entrenando) return;
+      const suscripcion = BackHandler.addEventListener('hardwareBackPress', () => {
+        verLaLista();
+        return true;
+      });
+      return () => suscripcion.remove();
+    }, [entrenando, verLaLista]),
   );
+
+  /**
+   * Un cambio que se puede deshacer desde el aviso, como marcar una serie, quitar algo o
+   * enlazar en superserie. El teclado, si está abierto, lo taparía: se cierra.
+   */
+  const conDeshacer = (aviso: string, cambio: Cambio) => {
+    if (entreno === null) return;
+    Keyboard.dismiss();
+    setDeshacer((antes) => ({ texto: aviso, vez: (antes?.vez ?? 0) + 1, anterior: entreno }));
+    cambiar(cambio);
+  };
+
+  /** «Acabar»: la lista, por la duración, que es lo que falta por mirar. */
+  const alAcabar = () => {
+    if (!quieta()) return;
+    conDeshacer('Entreno acabado', acabar);
+    setPorDonde('la duración');
+  };
 
   const titulo = corrigiendo ? 'Corregir entreno' : 'Gimnasio';
   // La marca del gimnasio va delante del título. En Android, la pila recibe un
@@ -249,12 +287,33 @@ export default function ApuntarGimnasio() {
   // marca quedaría más a la derecha que en la maqueta. El editor esconde la
   // barra de navegación de Android, que vuelve un momento al deslizar desde
   // abajo: es largo, se usa con una mano y la barra se comía su final.
-  const opciones = {
+  const deLasDos = {
     headerShown: true,
     title: Platform.OS === 'android' ? '' : titulo,
-    headerTitle: () => <TituloConMarca disciplina="gimnasio" titulo={titulo} />,
     navigationBarHidden: true,
   };
+  // Stack.Screen suma unas opciones a otras y no quita las que ya no se le pasan: la lista pasa
+  // todas las que cambia «Entrenar», aunque sea sin valor.
+  const opciones = entrenando
+    ? {
+        ...deLasDos,
+        headerTitle: () => <MinutosEntrenando entreno={entreno} />,
+        headerTitleAlign: 'center' as const,
+        headerLeft: () => <BotonDeCabecera titulo="Lista" icono="lista" alPulsar={verLaLista} />,
+        headerRight: () => <BotonDeCabecera titulo="Acabar" etiqueta="Acabar el entreno" alPulsar={alAcabar} />,
+        headerStyle: undefined,
+        // En el iPhone, deslizar desde el borde sacaría de la pantalla en vez de volver a la lista.
+        gestureEnabled: false,
+      }
+    : {
+        ...deLasDos,
+        headerTitle: () => <TituloConMarca disciplina="gimnasio" titulo={titulo} />,
+        headerTitleAlign: undefined,
+        headerLeft: undefined,
+        headerRight: undefined,
+        headerStyle: undefined,
+        gestureEnabled: undefined,
+      };
   // Con el título vacío, TalkBack no tiene qué decir al abrir la pantalla, que es lo que
   // dice con las demás: se le dice el título. Al explorar, lee el de TituloConMarca.
   useEffect(() => {
@@ -276,19 +335,43 @@ export default function ApuntarGimnasio() {
 
   const porId = new Map([...retirados, ...elegibles].map((e) => [e.id, e]));
   const nombres = nombresDeLosBloques(entreno, porId);
-  const medidos = minutosMedidos(entreno);
-  // Lo que se corrió antes de la primera serie hecha o después de la última, como el calentamiento.
-  const corridosFuera = carrerasFueraDeLoMedido(entreno);
-  const medidaValida = medidos !== null && medidos >= MINUTOS_MEDIDOS_MINIMOS;
 
-  /**
-   * Un cambio que se puede deshacer desde el aviso de abajo, como quitar algo o enlazar en
-   * superserie. El teclado, si está abierto, lo taparía: se cierra.
-   */
-  const conDeshacer = (aviso: string, cambio: Cambio) => {
+  /** Un cambio hecho en la lista: después se vuelve a mirar lo que toca. */
+  const enLista =
+    (cambio: Cambio): Cambio =>
+    (e) =>
+      ajustar(e, cambio(e));
+
+  const verEntrenar = () => {
     Keyboard.dismiss();
-    setDeshacer({ texto: aviso, anterior: entreno });
-    cambiar(cambio);
+    setElegida(null);
+    setPorDonde('el principio');
+    setEnLaLista(false);
+  };
+
+  /** «Entrenar» o «Seguir entrenando». Sin ningún ejercicio, primero se elige uno, y se empieza al elegirlo. */
+  const alEntrenar = () => {
+    if (entreno.directo === null && entreno.bloques.length === 0) {
+      setSelector({ abierto: true, para: 'entrenar' });
+      return;
+    }
+    const ahora = Date.now();
+    cambiar((e) => entrenar(e, ahora));
+    verEntrenar();
+  };
+
+  const alHacerAhora = (id: string) => {
+    const aviso = avisoDeHacerAhora(entreno, id);
+    if (aviso === null) cambiar((e) => hacerAhora(e, id));
+    else conDeshacer(aviso, (e) => hacerAhora(e, id));
+    verEntrenar();
+  };
+
+  /** Lo elegido para hacerlo ahora: si no se estaba entrenando, se empieza. */
+  const anadirYEntrenar = (que: string, cambio: Cambio) => {
+    const ahora = Date.now();
+    conDeshacer(que, (e) => cambio(entrenar(e, ahora)));
+    verEntrenar();
   };
 
   /**
@@ -296,8 +379,10 @@ export default function ApuntarGimnasio() {
    * como un entreno aparte, con otro identificador: es la salida cuando el
    * guardado cambió o se borró mientras se corregía.
    */
-  const guardar = async (comoNuevo = false) => {
-    const aGuardar = comoNuevo ? comoEntrenoNuevo(entreno, nuevoId) : entreno;
+  const guardar = async (elEntreno: EntrenoEnEdicion, comoNuevo = false) => {
+    // Ya se está guardando: con un doble toque se guarda una vez.
+    if (cerrado.current) return;
+    const aGuardar = comoNuevo ? comoEntrenoNuevo(elEntreno, nuevoId) : elEntreno;
     const resultado = validar(aGuardar, porId, hoy);
     if (resultado.errores) {
       setErrores(resultado.errores);
@@ -341,6 +426,40 @@ export default function ApuntarGimnasio() {
     }
   };
 
+  /**
+   * Dice lo que falta, pregunta lo que haga falta, una cosa cada vez, o guarda.
+   * «preguntadas» es si ya se ha preguntado por lo que no se marcó.
+   */
+  const seguirGuardando = (e: EntrenoEnEdicion, ahora: number, preguntadas: boolean) => {
+    const antes = antesDeGuardar(e, porId, hoy, ahora, preguntadas);
+    if (antes.que === 'decir lo que falta') {
+      setErrores(antes.errores);
+    } else if (antes.que === 'preguntar por lo que no se marcó') {
+      Alert.alert('¿Hiciste también esto?', `${antes.cuales.join('. ')}.`, [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'No, quitarlo', onPress: () => seguirGuardando(sinLoQueNoSeMarco(e), ahora, true) },
+        { text: 'Sí, guardarlo', onPress: () => seguirGuardando(e, ahora, true) },
+      ]);
+    } else if (antes.que === 'preguntar el día') {
+      const deHoy = { ...e, fecha: fechaDeInstante(ahora), hora: horaDeInstante(ahora) };
+      Alert.alert('¿Cuándo hiciste este entreno?', undefined, [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: fechaAlEmpezar(e.fecha, hoy), onPress: () => void guardar(e) },
+        { text: 'Hoy', onPress: () => void guardar(deHoy) },
+      ]);
+    } else {
+      void guardar(e);
+    }
+  };
+
+  /** «Guardar»: si se estaba entrenando, se acaba. */
+  const alGuardar = () => {
+    const ahora = Date.now();
+    const acabado = entreno.directo === null ? entreno : acabar(entreno);
+    if (acabado !== entreno) cambiar(() => acabado);
+    seguirGuardando(acabado, ahora, false);
+  };
+
   const descartar = () => {
     Alert.alert(
       corrigiendo ? '¿Descartar los cambios?' : '¿Descartar este entreno?',
@@ -369,232 +488,100 @@ export default function ApuntarGimnasio() {
     );
   };
 
-  return (
-    <View style={[estilos.pantalla, { backgroundColor: paleta.fondo }]}>
-      <Stack.Screen options={opciones} />
-      <EvitarTeclado style={estilos.pantalla}>
-        <ScrollView
-          testID="editor"
-          ref={lista}
-          // Abajo quedan 32 libres por encima de la barra del sistema, si la hay, y lo que
-          // deja el aviso de deshacer, para que no tape el final.
-          contentContainerStyle={[estilos.contenido, { paddingBottom: margenes.bottom + espacio[8] + libreDelAviso }]}
-          keyboardShouldPersistTaps="handled"
-          onScroll={(evento) => {
-            const { contentOffset, contentSize, layoutMeasurement } = evento.nativeEvent;
-            // Ido el aviso, su hueco se quita al subir, cuando ya queda por debajo de lo que se ve:
-            // así, al encoger el final, no se mueve nada en la pantalla. Bajando no, porque el final
-            // encoge un momento después, y la lista podría estar ya entrando en el hueco.
-            const subiendo = contentOffset.y < desplazado.current;
-            desplazado.current = contentOffset.y;
-            const seVeElHueco = contentOffset.y + layoutMeasurement.height > contentSize.height - libreDelAviso;
-            if (deshacer === null && libreDelAviso > 0 && subiendo && !seVeElHueco) setLibreDelAviso(0);
-          }}
-          scrollEventThrottle={32}
-        >
-          {apartado && (
-            <Text style={[estilos.ayuda, { color: paleta.textoTenue }]}>
-              Había un entreno a medias que esta versión de Quimera no sabe leer. Lo he guardado aparte, sin borrarlo.
-            </Text>
-          )}
-
-          {/* El día, las tarjetas de los ejercicios y los botones para añadir van más juntos
-              que las secciones de debajo, con los huecos de la maqueta. */}
-          <View testID="lista">
-            <CampoDeFecha
-              fecha={entreno.fecha}
-              hora={entreno.hora}
-              hoy={hoy}
-              alElegirDia={(fecha) => cambiar((e) => elegirDia(e, fecha, hoy))}
-              alElegirHora={(hora) => {
-                const ahora = Date.now();
-                cambiar((e) => elegirHora(e, hora, ahora));
-              }}
-            />
-
-            {entreno.bloques.length > 0 && (
-              <View testID="bloques" style={estilos.bloques}>
-                {entreno.bloques.map((bloque, i) => {
-                  const ultimo = i === entreno.bloques.length - 1;
-                  if (bloque.tipo === 'carrera') {
-                    return (
-                      <CarreraEnCinta
-                        key={bloque.id}
-                        bloque={bloque}
-                        nombre={nombres[i]}
-                        ultimo={ultimo}
-                        cambiar={cambiar}
-                        conDeshacer={conDeshacer}
-                      />
-                    );
-                  }
-                  const despues = entreno.bloques[i + 1];
-                  return (
-                    <BloqueDeEjercicio
-                      key={bloque.id}
-                      bloque={bloque}
-                      nombre={nombres[i]}
-                      ejercicios={bloque.ejercicioIds.map((id) => porId.get(id))}
-                      siguiente={
-                        despues?.tipo === 'ejercicios'
-                          ? despues.ejercicioIds.map((id) => porId.get(id)?.nombre ?? id).join(' + ')
-                          : null
-                      }
-                      ultimo={ultimo}
-                      corrigiendo={corrigiendo}
-                      elegida={elegida}
-                      alElegir={setElegida}
-                      cambiar={cambiar}
-                      conDeshacer={conDeshacer}
-                      asegurarVisible={asegurarVisible}
-                      nuevoId={nuevoId}
-                    />
-                  );
-                })}
-              </View>
-            )}
-
-            <View testID="anadir" style={estilos.anadir}>
-              <Boton titulo="Añadir ejercicio" icono="mas" variante="secundario" alPulsar={() => setEligiendo(true)} />
-              <Boton
-                titulo="Carrera en cinta"
-                etiqueta="Añadir una carrera en cinta, como el calentamiento"
-                icono="mas"
-                variante="enlace"
-                alPulsar={() => {
-                  const id = nuevoId();
-                  cambiar((e) => anadirCarrera(empezarAhoraSiVacio(e, new Date()), id));
-                }}
-              />
-            </View>
-          </View>
-
-          <View style={estilos.duracion}>
-            <View testID="fila-de-la-duracion" style={estilos.filaDeLaDuracion}>
-              <Text style={[estilos.titulo, { color: paleta.texto }]}>Duración</Text>
-              <View style={estilos.minutos}>
-                <TextInput
-                  {...cursor}
-                  accessibilityLabel="Duración en minutos"
-                  value={entreno.minutos}
-                  placeholder={medidaValida ? String(medidos + corridosFuera) : ''}
-                  placeholderTextColor={paleta.textoTenue}
-                  onChangeText={(minutos) => cambiar((e) => cambiarEntreno(e, { minutos }))}
-                  keyboardType="number-pad"
-                  style={[
-                    datos,
-                    estilos.entrada,
-                    {
-                      width: anchoDeLaDuracion(fontScale),
-                      color: paleta.texto,
-                      backgroundColor: paleta.campo,
-                      borderColor: paleta.bordeControl,
-                    },
-                  ]}
-                />
-                <Text style={[estilos.unidad, { color: paleta.texto }]}>minutos</Text>
-              </View>
-            </View>
-            <Text style={[datos, estilos.explicacion, { color: paleta.textoTenue }]}>
-              {entreno.minutos.trim() !== ''
-                ? 'La que has escrito.'
-                : medidos === null
-                  ? 'Escríbela, o marca las series como hechas mientras entrenas y se medirá sola.'
-                  : !medidaValida
-                    ? `Las series marcadas solo cubren ${textoDeMinutos(medidos)}: escribe la duración.`
-                    : corridosFuera > 0
-                      ? `${textoDeMinutos(medidos + corridosFuera)}: ${corridosFuera} de carrera en cinta y ${medidos} entre la primera serie hecha y la última. Si fue más, escríbelo.`
-                      : `${textoDeMinutos(medidos)} entre la primera serie hecha y la última. Si fue más, escríbelo.`}
-            </Text>
-          </View>
-
-          <TarjetaDeEsfuerzo
-            disciplina="gimnasio"
-            valor={entreno.esfuerzo}
-            alCambiar={(esfuerzo) => cambiar((e) => cambiarEntreno(e, { esfuerzo }))}
-          />
-
-          <View style={estilos.seccion}>
-            <Text style={[estilos.titulo, { color: paleta.texto }]}>Notas</Text>
-            <TextInput
-              {...cursor}
-              accessibilityLabel="Notas"
-              value={entreno.notas}
-              onChangeText={(notas) => cambiar((e) => cambiarEntreno(e, { notas }))}
-              multiline
-              maxLength={4000}
-              style={[estilos.notas, { color: paleta.texto, backgroundColor: paleta.campo, borderColor: paleta.bordeControl }]}
-            />
-          </View>
-
-          {errores.length > 0 && (
-            <View accessibilityLiveRegion="polite" style={estilos.errores}>
-              {errores.map((error, i) => (
-                <Text key={i} style={[estilos.error, { color: paleta.error }]}>
-                  {error}
-                </Text>
-              ))}
-            </View>
-          )}
-          {sinBorrador && (
-            <Text style={[estilos.error, { color: paleta.error }]}>
-              No se ha podido guardar el borrador: si cierras la app, se perderá lo último.
-            </Text>
-          )}
-
-          {cambiado && (
-            <Boton
-              titulo="Guardarlo como un entreno nuevo"
-              variante="secundario"
-              deshabilitado={guardando}
-              alPulsar={() => void guardar(true)}
-            />
-          )}
-          {/* Guardar y Descartar van juntos, como pareja. */}
-          <View testID="guardar-y-descartar" style={estilos.guardarYDescartar}>
-            <Boton
-              titulo={guardando ? 'Guardando' : corrigiendo ? 'Guardar los cambios' : 'Guardar'}
-              variante="principal"
-              deshabilitado={guardando}
-              alPulsar={() => void guardar()}
-            />
-            <Boton
-              titulo={corrigiendo ? 'Descartar los cambios' : 'Descartar este entreno'}
-              variante="error"
-              alPulsar={descartar}
-            />
-          </View>
-        </ScrollView>
-      </EvitarTeclado>
-
-      {deshacer !== null && (
-        <AvisoDeshacer
-          texto={deshacer.texto}
-          onLayout={(evento) => {
-            const libre = evento.nativeEvent.layout.height + espacio[4];
-            setLibreDelAviso((antes) => Math.max(antes, libre));
-          }}
-          alDeshacer={() => {
+  const aviso =
+    deshacer === null
+      ? null
+      : {
+          texto: deshacer.texto,
+          vez: deshacer.vez,
+          yAhora: deshacer.yAhora,
+          alDeshacer: () => {
             const anterior = deshacer.anterior;
             setDeshacer(null);
             cambiar(() => anterior);
+          },
+          alAcabar: () => setDeshacer(null),
+        };
+
+  return (
+    <View style={[estilos.pantalla, { backgroundColor: paleta.fondo }]}>
+      <Stack.Screen options={opciones} />
+      {entrenando ? (
+        <Entrenar
+          entreno={entreno}
+          nombres={nombres}
+          porId={porId}
+          aviso={aviso}
+          selectorAbierto={selector.abierto}
+          sinBorrador={sinBorrador}
+          cambiar={cambiar}
+          conDeshacer={conDeshacer}
+          alPedirOtro={() => setSelector({ abierto: true, para: 'entrenar' })}
+          alAcabar={alAcabar}
+          nuevoId={nuevoId}
+        />
+      ) : (
+        <ListaDelEntreno
+          entreno={entreno}
+          nombres={nombres}
+          porId={porId}
+          hoy={hoy}
+          corrigiendo={corrigiendo}
+          porDonde={porDonde}
+          elegida={elegida}
+          alElegir={setElegida}
+          aviso={aviso}
+          selectorAbierto={selector.abierto}
+          errores={errores}
+          apartado={apartado}
+          sinBorrador={sinBorrador}
+          guardando={guardando}
+          cambiar={(cambio) => cambiar(enLista(cambio))}
+          conDeshacer={(texto, cambio) => conDeshacer(texto, enLista(cambio))}
+          alEntrenar={alEntrenar}
+          alHacerAhora={alHacerAhora}
+          alAnadirEjercicio={() => setSelector({ abierto: true, para: 'la lista' })}
+          alAnadirCarrera={() => {
+            const id = nuevoId();
+            const cambio = enLista((e) => apuntarCarrera(empezarAhoraSiVacio(e, new Date()), id));
+            // Una que nace marcada se dice, por si era para correrla después.
+            if (seDaPorCorrida(entreno)) conDeshacer('Carrera en cinta añadida como ya hecha', cambio);
+            else cambiar(cambio);
           }}
-          alAcabar={() => setDeshacer(null)}
+          alGuardar={alGuardar}
+          alGuardarComoNuevo={cambiado ? () => void guardar(entreno, true) : null}
+          alDescartar={descartar}
+          nuevoId={nuevoId}
         />
       )}
 
       <SelectorDeEjercicio
-        visible={eligiendo}
+        visible={selector.abierto}
         ejercicios={elegibles.filter((e) => GRUPOS_DEL_GIMNASIO.some((g) => g === e.grupo))}
         color={color}
         alElegir={(ejercicio) => {
           const idDelBloque = nuevoId();
           const idDeLaSerie = nuevoId();
-          cambiar((e) => anadirEjercicio(empezarAhoraSiVacio(e, new Date()), ejercicio.id, idDelBloque, idDeLaSerie));
-          setElegida(idDeLaSerie);
-          setEligiendo(false);
+          if (selector.para === 'entrenar') {
+            anadirYEntrenar(`Has añadido ${ejercicio.nombre}`, (e) => otroEjercicio(e, ejercicio.id, idDelBloque, idDeLaSerie));
+          } else {
+            cambiar(
+              enLista((e) => anadirEjercicio(empezarAhoraSiVacio(e, new Date()), ejercicio.id, idDelBloque, idDeLaSerie)),
+            );
+            setElegida(idDeLaSerie);
+          }
+          setSelector({ ...selector, abierto: false });
         }}
-        alCerrar={() => setEligiendo(false)}
+        alElegirCarrera={
+          selector.para === 'entrenar'
+            ? () => {
+                const id = nuevoId();
+                anadirYEntrenar('Carrera en cinta añadida', (e) => otraCarrera(e, id));
+                setSelector({ ...selector, abierto: false });
+              }
+            : null
+        }
+        alCerrar={() => setSelector({ ...selector, abierto: false })}
       />
     </View>
   );
@@ -603,78 +590,6 @@ export default function ApuntarGimnasio() {
 const estilos = StyleSheet.create({
   pantalla: {
     flex: 1,
-  },
-  contenido: {
-    padding: espacio[4],
-    // Arriba, más cerca de la cabecera, como en la maqueta.
-    paddingTop: espacio[2],
-    gap: espacio[4],
-  },
-  seccion: {
-    gap: espacio[2],
-  },
-  bloques: {
-    marginTop: espacio[2],
-    gap: espacio[2],
-  },
-  anadir: {
-    marginTop: espacio[3],
-    gap: espacio[1],
-  },
-  titulo: titulos.seccion,
-  duracion: {
-    gap: 6,
-  },
-  // El título a un lado y la caja con «minutos» al otro; con la letra grande, la caja baja.
-  filaDeLaDuracion: {
-    minHeight: 52,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: espacio[3],
-  },
-  // Con la letra enorme, «minutos» baja debajo de la caja antes que salirse de la pantalla.
-  minutos: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 10,
-  },
-  entrada: {
-    minHeight: 52,
-    borderWidth: 2,
-    borderRadius: radio.control,
-    paddingHorizontal: espacio[1],
-    paddingVertical: 0,
-    fontSize: LETRA_DE_LA_DURACION,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  unidad: {
-    fontSize: texto.m,
-  },
-  explicacion: {
-    marginHorizontal: espacio[1],
-    fontSize: texto.s,
-  },
-  ayuda: {
-    fontSize: texto.s,
-  },
-  notas: {
-    minHeight: 72,
-    borderWidth: 2,
-    borderRadius: radio.boton,
-    paddingVertical: espacio[3],
-    paddingHorizontal: 14,
-    fontSize: texto.m,
-    textAlignVertical: 'top',
-  },
-  guardarYDescartar: {
-    gap: espacio[1],
-  },
-  errores: {
-    gap: espacio[1],
   },
   error: {
     fontSize: texto.m,

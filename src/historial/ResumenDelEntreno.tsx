@@ -3,7 +3,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { EscenarioDeLaMascota, PROPORCIONES_DEL_ESFUERZO } from '@/componentes/EscenarioDeLaMascota';
 import { Tarjeta } from '@/componentes/Tarjeta';
 import type { EntrenoGuardado } from '@/datos/entrenos';
-import { fechaEnFrase, textoDeFecha } from '@/datos/fechas';
+import { fechaAlEmpezar, textoDeFecha } from '@/datos/fechas';
 import { palabraDelEsfuerzo } from '@/gimnasio/editor';
 import { usePaleta } from '@/tema/colores';
 import { datos, esLetraGrande, espacio, texto } from '@/tema/medidas';
@@ -12,8 +12,6 @@ import { partesDelTiempoGuardado, textoDelTiempoGuardado } from './textos';
 
 /** El lado del círculo de fuera del escenario de la mascota. */
 const ESCENARIO = 120;
-
-const conMayuscula = (frase: string) => frase.charAt(0).toUpperCase() + frase.slice(1);
 
 /**
  * Un entreno de un vistazo, en una tarjeta teñida de su disciplina: cuándo
@@ -32,7 +30,7 @@ export function ResumenDelEntreno({ entreno, hoy }: { entreno: EntrenoGuardado; 
       <View testID="fila-del-resumen" style={[estilos.fila, grande && estilos.filaApilada]}>
         <View testID="columna-del-resumen" style={[estilos.columna, grande && estilos.columnaApilada]}>
           <Text
-            accessibilityLabel={`${conMayuscula(fechaEnFrase(entreno.fecha, hoy))}${entreno.hora === null ? '' : `, a las ${entreno.hora}`}`}
+            accessibilityLabel={`${fechaAlEmpezar(entreno.fecha, hoy)}${entreno.hora === null ? '' : `, a las ${entreno.hora}`}`}
             style={[datos, estilos.cuando, { color: paleta.texto }]}
           >
             {textoDeFecha(entreno.fecha, hoy)}

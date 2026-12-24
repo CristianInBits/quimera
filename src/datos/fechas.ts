@@ -147,6 +147,18 @@ export function fechaEnFrase(fecha: string, hoy: string): string {
   return a === partes(hoy)[0] ? texto : `${texto} de ${a}`;
 }
 
+/** Como fechaEnFrase, pero para empezar la frase o para un botón: «Hoy», «Ayer» o «Sábado 7 de noviembre». */
+export function fechaAlEmpezar(fecha: string, hoy: string): string {
+  const texto = fechaEnFrase(fecha, hoy);
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+/** De qué día es algo, dentro de una frase: «de hoy», «de ayer» o «del sábado 7 de noviembre». */
+export function deQueDia(fecha: string, hoy: string): string {
+  const cuando = fechaEnFrase(fecha, hoy);
+  return cuando === 'hoy' || cuando === 'ayer' ? `de ${cuando}` : `del ${cuando}`;
+}
+
 /**
  * Una fecha guardada dicha para la persona: «Hoy», «Ayer», «jue 12 nov» o, si
  * es de otro año, «jue 12 nov 2025». Sin Intl, para que salga igual en todos

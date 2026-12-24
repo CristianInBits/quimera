@@ -9,6 +9,7 @@ import * as Raiz from '@/app/_layout';
 import Apuntar from '@/app/apuntar';
 import ApuntarGimnasio from '@/app/apuntar/gimnasio';
 import DetalleDelEntreno from '@/app/entreno/[id]';
+import { ESPERA_TRAS_CAMBIAR } from '@/componentes/useEspera';
 import { p, puertaDe } from '@/datos/base';
 import * as entrenos from '@/datos/entrenos';
 import { borrarEntrenoEn, guardarEntrenoEn, type Entreno } from '@/datos/entrenos';
@@ -56,6 +57,13 @@ const espiar = <T extends jest.SpyInstance>(espia: T): T => {
   return espia;
 };
 const dejarPasar = (ms = 2000) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+/** Toca algo de lo que acaba de salir, como el aviso de deshacer o el editor, que no hacen caso durante el primer medio segundo. */
+async function tocar(buscar: () => ReturnType<typeof screen.getByText>) {
+  await waitFor(buscar);
+  await dejarPasar(ESPERA_TRAS_CAMBIAR);
+  await fireEvent.press(buscar());
+}
 
 /** Lo que la pantalla de arriba de la pila le pasa a la cabecera nativa. */
 function propsDeLaCabecera(): Record<string, unknown> {
@@ -506,7 +514,7 @@ describe('El historial y el detalle de un entreno', () => {
     expect(titulo).toHaveTextContent('Historial');
     expect(debajo.props.testID).toBe('aviso-deshacer');
 
-    await fireEvent.press(screen.getByText('Deshacer'));
+    await tocar(() => screen.getByText('Deshacer'));
     expect(await screen.findByLabelText(/^Gimnasio, hoy, a las 18:30/)).toBeOnTheScreen();
     expect(mockBase.mirar('SELECT borrado FROM entreno')).toEqual([{ borrado: 0 }]);
     expect(mockBase.mirar('SELECT DISTINCT borrado FROM serie')).toEqual([{ borrado: 0 }]);
@@ -519,7 +527,7 @@ describe('El historial y el detalle de un entreno', () => {
     await fireEvent.press(await screen.findByText('Corregir'));
 
     expect(await screen.findByText('Guardar los cambios')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByLabelText('Serie 1: 60 kg × 8'));
+    await tocar(() => screen.getByLabelText('Serie 1: 60 kg × 8'));
     await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '10');
     // Que el borrador de la corrección llegue a escribirse, para ver que guardar lo quita.
     await dejarPasar();
@@ -554,7 +562,7 @@ describe('El historial y el detalle de un entreno', () => {
     expect(screen.getByText('Descanso: 2:00 antes del siguiente')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByText('Corregir'));
-    await fireEvent.press(await screen.findByLabelText('Vuelta 1, Remo con barra: 50 kg × 10'));
+    await tocar(() => screen.getByLabelText('Vuelta 1, Remo con barra: 50 kg × 10'));
     expect(screen.getByLabelText('Descanso después de la vuelta 1, en segundos').props.value).toBe('102');
     // Vacío, vuelve a valer lo previsto.
     await fireEvent.changeText(screen.getByLabelText('Descanso después de la vuelta 1, en segundos'), '');
@@ -674,7 +682,7 @@ describe('El historial y el detalle de un entreno', () => {
     const app = await renderRouter(RUTAS, { initialUrl: '/historial' });
     await fireEvent.press(await screen.findByLabelText(/^Gimnasio, /));
     await fireEvent.press(await screen.findByText('Corregir'));
-    await fireEvent.press(await screen.findByLabelText('Serie 1: 60 kg × 8'));
+    await tocar(() => screen.getByLabelText('Serie 1: 60 kg × 8'));
     await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '6');
     await dejarPasar();
     await testRouter.back(`/entreno/${entreno.id}`);
@@ -685,12 +693,12 @@ describe('El historial y el detalle de un entreno', () => {
     expect(borradores()).toEqual([]);
     // …y vuelve al deshacer.
     expect(await screen.findByText(/^Entreno del .* borrado$/)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Deshacer'));
+    await tocar(() => screen.getByText('Deshacer'));
     await waitFor(() => expect(borradores()).toEqual([{ clave: claveDeCorreccion(entreno.id) }]));
 
     await fireEvent.press(await screen.findByLabelText(/^Gimnasio, /));
     await fireEvent.press(await screen.findByText('Seguir corrigiendo'));
-    await fireEvent.press(await screen.findByText('Guardar los cambios'));
+    await tocar(() => screen.getByText('Guardar los cambios'));
     await waitFor(() => expect(app.getPathname()).toBe(`/entreno/${entreno.id}`));
     expect(mockBase.mirar('SELECT COUNT(*) AS n, MIN(borrado) AS borrado FROM entreno')).toEqual([{ n: 1, borrado: 0 }]);
     expect(mockBase.mirar('SELECT repeticiones FROM serie')).toEqual([{ repeticiones: 6 }]);
@@ -749,7 +757,7 @@ describe('El historial y el detalle de un entreno', () => {
     await guardar(entreno);
     const app = await renderRouter(RUTAS, { initialUrl: `/entreno/${entreno.id}` });
     await fireEvent.press(await screen.findByText('Corregir'));
-    await fireEvent.press(await screen.findByLabelText('Serie 1: 60 kg × 8'));
+    await tocar(() => screen.getByLabelText('Serie 1: 60 kg × 8'));
     await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '6');
     await dejarPasar();
     expect(borradores()).toEqual([{ clave: CLAVE_DEL_BORRADOR }, { clave: claveDeCorreccion(entreno.id) }]);
@@ -762,7 +770,7 @@ describe('El historial y el detalle de un entreno', () => {
     expect(borradores()).toEqual([{ clave: CLAVE_DEL_BORRADOR }]);
 
     await fireEvent.press(await screen.findByText('Corregir'));
-    await fireEvent.press(await screen.findByLabelText('Serie 1: 60 kg × 8'));
+    await tocar(() => screen.getByLabelText('Serie 1: 60 kg × 8'));
     await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '6');
     await dejarPasar();
     await fireEvent.press(screen.getByText('Guardar los cambios'));
@@ -805,7 +813,7 @@ describe('El historial y el detalle de un entreno', () => {
     await guardar(entreno);
     await renderRouter(RUTAS, { initialUrl: `/entreno/${entreno.id}` });
     await fireEvent.press(await screen.findByText('Corregir'));
-    await fireEvent.press(await screen.findByLabelText('Serie 1: 60 kg × 8'));
+    await tocar(() => screen.getByLabelText('Serie 1: 60 kg × 8'));
     await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '6');
     await dejarPasar();
     await testRouter.back(`/entreno/${entreno.id}`);
@@ -823,7 +831,7 @@ describe('El historial y el detalle de un entreno', () => {
     await guardar(entreno);
     const app = await renderRouter(RUTAS, { initialUrl: `/entreno/${entreno.id}` });
     await fireEvent.press(await screen.findByText('Corregir'));
-    await fireEvent.press(await screen.findByLabelText('Serie 1: 60 kg × 8'));
+    await tocar(() => screen.getByLabelText('Serie 1: 60 kg × 8'));
     await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '6');
     await dejarPasar();
 
@@ -843,7 +851,7 @@ describe('El historial y el detalle de un entreno', () => {
     await guardar(entreno);
     const app = await renderRouter(RUTAS, { initialUrl: `/entreno/${entreno.id}` });
     await fireEvent.press(await screen.findByText('Corregir'));
-    await fireEvent.press(await screen.findByLabelText('Serie 1: 60 kg × 8'));
+    await tocar(() => screen.getByLabelText('Serie 1: 60 kg × 8'));
     await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '6');
     await dejarPasar();
     // Mientras tanto, el entreno se borra. Con los temporizadores falsos, la base

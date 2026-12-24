@@ -35,6 +35,7 @@ describe('Los textos de lo guardado', () => {
   it('una serie dice lo que se midió', () => {
     expect(resumenDeSerieGuardada({ ...serie, repeticiones: 8, pesoG: 62_500 })).toBe('62,5 kg × 8');
     expect(resumenDeSerieGuardada({ ...serie, repeticiones: 12 })).toBe('12 reps');
+    expect(resumenDeSerieGuardada({ ...serie, repeticiones: 1 })).toBe('1 rep');
     expect(resumenDeSerieGuardada({ ...serie, pesoG: 20_000 })).toBe('20 kg');
     expect(resumenDeSerieGuardada({ ...serie, tiempoMs: 90_000 })).toBe('1:30');
     expect(resumenDeSerieGuardada({ ...serie, calorias: 20, tiempoMs: 82_000 })).toBe('20 cal · 1:22');

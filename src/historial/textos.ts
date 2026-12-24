@@ -1,6 +1,6 @@
 import type { Serie } from '@/datos/entrenos';
 import { gramosATexto, metrosATexto, msATexto } from '@/datos/unidades';
-import { textoDeMinutos, textoDeSegundos, unirConY } from '@/gimnasio/editor';
+import { textoDeMinutos, textoDeRepeticiones, textoDeSegundos, unirConY } from '@/gimnasio/editor';
 
 // Cómo se dice lo guardado de un entreno en el historial y en su detalle.
 
@@ -21,7 +21,7 @@ export function resumenDeSerieGuardada(serie: Serie): string {
   const peso = serie.pesoG === null ? null : `${gramosATexto(serie.pesoG)} kg`;
   if (peso !== null && serie.repeticiones !== null) partes.push(`${peso} × ${serie.repeticiones}`);
   else if (peso !== null) partes.push(peso);
-  else if (serie.repeticiones !== null) partes.push(`${serie.repeticiones} reps`);
+  else if (serie.repeticiones !== null) partes.push(textoDeRepeticiones(serie.repeticiones));
   if (serie.distanciaM !== null) partes.push(`${metrosATexto(serie.distanciaM)} km`);
   if (serie.calorias !== null) partes.push(`${serie.calorias} cal`);
   if (serie.tiempoMs !== null) partes.push(msATexto(serie.tiempoMs));

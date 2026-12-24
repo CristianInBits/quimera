@@ -135,6 +135,32 @@ describe('Un campo con pasos', () => {
     expect(estilo(enFila)).toMatchObject({ justifyContent: 'flex-end' });
   });
 
+  it('el grande, el de «Entrenar», lleva los botones de 68, el número de 52 en una caja de 76 y la etiqueta en el centro', async () => {
+    await render(campo({ tamano: 'grande' }));
+    for (const accion of ['Bajar', 'Subir']) {
+      expect(estilo(screen.getByRole('button', { name: `${accion} Peso (kg)` }))).toMatchObject({ width: 68, height: 68, borderRadius: 34 });
+    }
+    expect(estilo(screen.getByTestId('icono-mas', ocultos)).width).toBe(28);
+    await fireEvent(screen.getByLabelText('Peso (kg)'), 'layout', medir(160));
+    expect(estilo(screen.getByLabelText('Peso (kg)'))).toMatchObject({ fontSize: 52, minHeight: 76, borderRadius: 20 });
+    expect(estilo(screen.getByTestId('controles')).gap).toBe(12);
+    expect(estilo(screen.getByText('Peso (kg)'))).toMatchObject({ fontSize: 16, marginLeft: 0, textAlign: 'center' });
+  });
+
+  it('el número del grande no crece con la letra del sistema, y uno largo encoge lo justo; el de siempre sí crece', async () => {
+    mockEscala = Math.fround(1.3);
+    const pantalla = await render(campo({ valor: '62,5', tamano: 'grande' }));
+    const numero = () => screen.getByLabelText('Peso (kg)');
+    await fireEvent(numero(), 'layout', medir(160));
+    expect(numero().props.allowFontScaling).toBe(false);
+    expect(estilo(numero()).fontSize).toBe(52);
+    // En un móvil de 360, con la caja de 160, 1002,5 llena justo lo de dentro de su borde.
+    await pantalla.rerender(campo({ valor: '1002,5', tamano: 'grande' }));
+    expect(5.5 * 0.58 * (estilo(numero()).fontSize as number)).toBeCloseTo(160 - 4, 9);
+    await pantalla.rerender(campo({ valor: '62,5' }));
+    expect(numero().props.allowFontScaling).toBe(true);
+  });
+
   it('en una fila, el más estrecho deja sitio a «62,5» en su letra de siempre, contando lo que se pinta', async () => {
     await render(campo({ valor: '62,5', enFila: true }));
     const base = estilo(screen.getByTestId('campo-con-pasos')).flexBasis as number;
@@ -248,10 +274,19 @@ describe('Un campo con pasos', () => {
 });
 
 describe('La letra que cabe', () => {
+  it('la del grande es siempre la misma, y con la letra del sistema enorme, lo que mida la de siempre', () => {
+    for (const escala of [0.85, 1, 1.3, 2]) expect(letraQueCabe('', null, escala, false, 'grande')).toBe(52);
+    expect(letraQueCabe('', null, 3.5, false, 'grande')).toBe(22 * 3.5);
+    // Sin medir la caja todavía, cuenta con sitio para «62,5» entero.
+    expect(letraQueCabe('62,5', null, 2, false, 'grande')).toBeCloseTo(52, 9);
+  });
+
   it('sin número, o con uno corto, es la de siempre', () => {
     expect(letraQueCabe('', null, 1)).toBe(22);
     expect(letraQueCabe('8', null, 1)).toBe(22);
     expect(letraQueCabe('62,5', null, 1)).toBe(22);
+    // Con la letra del sistema más grande es la misma: el sistema ya la hace crecer al pintarla.
+    expect(letraQueCabe('8', 120, 1.3)).toBe(22);
   });
 
   it('cuanto más largo el número, más pequeña, y nunca menos de 12', () => {

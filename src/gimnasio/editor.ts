@@ -435,10 +435,6 @@ function pasoConDecimales(
   return nuevo === 0 ? '' : escribir(nuevo);
 }
 
-export function marcarHecha(e: EntrenoEnEdicion, bloqueId: string, serieId: string, cuando: number): EntrenoEnEdicion {
-  return cambiarLaSerie(e, bloqueId, serieId, (serie) => ({ ...serie, hecha: cuando, saltada: false }));
-}
-
 /**
  * Quita la marca de hecha de una serie. Si era la única de su vuelta, se va con
  * ella lo que se descansó detrás: una vuelta sin hacer no tiene descanso. En una
@@ -758,7 +754,8 @@ function ratosSinMarcas(e: EntrenoEnEdicion, desde: number): number[] {
 }
 
 /**
- * Los minutos de carrera que minutosMedidos no ve, para sumarlos aparte.
+ * Los minutos de carrera que minutosMedidos no ve, para sumarlos aparte, y los de
+ * las que se dan por corridas dentro sin saberlo, para decirlo.
  *
  * Una carrera marcada al acabarla terminó en su marca: quedan fuera los minutos
  * que caen antes de empezar a medir, si se empezó a correr antes de tocar
@@ -771,14 +768,15 @@ function ratosSinMarcas(e: EntrenoEnEdicion, desde: number): number[] {
  * último se corrió después; una que va en medio, en medio, y una saltada no se
  * corrió. Sin nada marcado a su hora, 0.
  */
-export function carrerasFueraDeLoMedido(e: EntrenoEnEdicion): number {
+export function carrerasDeLaDuracion(e: EntrenoEnEdicion): { fuera: number; dentro: number } {
   const desde = desdeCuandoSeMide(e);
-  if (desde === null) return 0;
+  if (desde === null) return { fuera: 0, dentro: 0 };
   const conHora = e.bloques.map((bloque) => (bloque.tipo === 'carrera' ? bloque.hecha !== null && bloque.hecha > desde : tieneMarcas(bloque)));
   const primero = conHora.indexOf(true);
   const ultimo = conHora.lastIndexOf(true);
-  if (primero === -1) return 0;
+  if (primero === -1) return { fuera: 0, dentro: 0 };
   let fuera = 0;
+  let dentro = 0;
   const sinHora: number[] = [];
   for (const [i, bloque] of e.bloques.entries()) {
     if (bloque.tipo !== 'carrera' || bloque.saltada) continue;
@@ -795,11 +793,18 @@ export function carrerasFueraDeLoMedido(e: EntrenoEnEdicion): number {
   const ratos = ratosSinMarcas(e, desde);
   for (const minutos of sinHora.sort((a, b) => b - a)) {
     const rato = ratos.findIndex((libre) => libre >= minutos);
-    if (rato === -1) fuera += minutos;
-    else ratos[rato] -= minutos;
+    if (rato === -1) {
+      fuera += minutos;
+    } else {
+      ratos[rato] -= minutos;
+      dentro += minutos;
+    }
   }
-  return fuera;
+  return { fuera, dentro };
 }
+
+/** Los minutos de carrera que hay que sumar a los medidos. */
+export const carrerasFueraDeLoMedido = (e: EntrenoEnEdicion): number => carrerasDeLaDuracion(e).fuera;
 
 /** Una serie sin nada escrito: no se guarda, porque un ejercicio saltado no es una serie de 0 kg. */
 export function serieVaciaDeDatos(serie: SerieEnEdicion): boolean {
@@ -819,6 +824,12 @@ export const MINUTOS_MEDIDOS_MINIMOS = 10;
 /** «1 minuto» o «N minutos». */
 export function textoDeMinutos(minutos: number): string {
   return minutos === 1 ? '1 minuto' : `${minutos} minutos`;
+}
+
+/** «1 rep» o «N reps», también con lo escrito sin arreglar, como «01». */
+export function textoDeRepeticiones(repeticiones: number | string): string {
+  const cuantas = String(repeticiones).trim();
+  return `${cuantas} ${Number(cuantas) === 1 ? 'rep' : 'reps'}`;
 }
 
 /** Unos segundos como minutos y segundos: 90 da «1:30». */

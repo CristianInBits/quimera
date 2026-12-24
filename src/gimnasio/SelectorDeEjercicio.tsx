@@ -3,6 +3,7 @@ import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from '
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Boton } from '@/componentes/Boton';
+import { useEspera } from '@/componentes/useEspera';
 import { GRUPOS, GRUPOS_DEL_GIMNASIO, type Grupo } from '@/datos/catalogo';
 import type { Ejercicio } from '@/datos/ejercicios';
 import { usePaleta } from '@/tema/colores';
@@ -11,34 +12,63 @@ import { espacio, radio, texto, titulos, toqueMinimo } from '@/tema/medidas';
 /**
  * Elegir un ejercicio de una lista, nunca escribirlo: con texto libre, el mismo
  * ejercicio escrito de dos formas serían dos ejercicios. Primero el grupo y
- * después el ejercicio, a toques.
+ * después el ejercicio, a toques. En «Entrenar», arriba va también la carrera en
+ * cinta, que en la lista tiene su botón.
  */
 export function SelectorDeEjercicio({
   visible,
   ejercicios,
   color,
   alElegir,
+  alElegirCarrera,
   alCerrar,
 }: {
   visible: boolean;
   ejercicios: readonly Ejercicio[];
   color: string;
   alElegir: (ejercicio: Ejercicio) => void;
+  /** Al elegir la carrera en cinta, o null si no se ofrece. */
+  alElegirCarrera: (() => void) | null;
   alCerrar: () => void;
 }) {
   const paleta = usePaleta();
   const [grupo, setGrupo] = useState<Grupo>(GRUPOS_DEL_GIMNASIO[0]);
   const delGrupo = ejercicios.filter((e) => e.grupo === grupo);
+  // El botón que lo abre queda debajo: con un doble toque, el segundo elegiría lo que salga ahí,
+  // cambiaría de grupo o lo cerraría. Se elige una sola vez, y en el iPhone, que lo sigue enseñando
+  // mientras se va, entonces ya nada.
+  const responde = useEspera(String(visible));
+  const alTocar = (elegir: () => void) => {
+    if (visible && responde()) elegir();
+  };
+  // De grupo se puede cambiar varias veces seguidas.
+  const quieto = useEspera(String(visible), { seguidos: true });
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={alCerrar}>
-      <SafeAreaView style={[estilos.pantalla, { backgroundColor: paleta.fondo }]}>
+      <SafeAreaView testID="selector" style={[estilos.pantalla, { backgroundColor: paleta.fondo }]}>
         <View style={estilos.cabecera}>
           <Text accessibilityRole="header" dynamicTypeRamp="largeTitle" style={[estilos.titulo, { color: paleta.texto }]}>
             Elige un ejercicio
           </Text>
-          <Boton titulo="Cerrar" alPulsar={alCerrar} variante="sutil" />
+          <Boton
+            titulo="Cerrar"
+            alPulsar={() => {
+              if (quieto()) alCerrar();
+            }}
+            variante="sutil"
+          />
         </View>
+        {alElegirCarrera !== null && (
+          <View style={estilos.carrera}>
+            <Boton
+              titulo="Carrera en cinta"
+              icono="carrera"
+              variante="secundario"
+              alPulsar={() => alTocar(alElegirCarrera)}
+            />
+          </View>
+        )}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -52,7 +82,9 @@ export function SelectorDeEjercicio({
                 key={g}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: elegido }}
-                onPress={() => setGrupo(g)}
+                onPress={() => {
+                  if (quieto()) setGrupo(g);
+                }}
                 style={[
                   estilos.grupo,
                   { borderColor: elegido ? color : paleta.textoTenue, backgroundColor: elegido ? color : 'transparent' },
@@ -69,7 +101,7 @@ export function SelectorDeEjercicio({
           renderItem={({ item }) => (
             <Pressable
               accessibilityRole="button"
-              onPress={() => alElegir(item)}
+              onPress={() => alTocar(() => alElegir(item))}
               style={({ pressed }) => [estilos.ejercicio, { borderColor: paleta.bordeSuave }, pressed && { opacity: 0.6 }]}
             >
               <Text style={[estilos.nombre, { color: paleta.texto }]}>{item.nombre}</Text>
@@ -97,6 +129,10 @@ const estilos = StyleSheet.create({
   titulo: {
     ...titulos.pantalla,
     flexShrink: 1,
+  },
+  carrera: {
+    paddingHorizontal: espacio[4],
+    paddingTop: espacio[3],
   },
   // Sin esto, la fila de grupos se estira y se reparte el alto con la lista.
   filaDeGrupos: {

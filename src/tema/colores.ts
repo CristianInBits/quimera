@@ -185,6 +185,16 @@ export function sombraDelBotonPrincipal(paleta: Paleta): string {
   return paleta === PALETAS.claro ? '0 8px 20px rgba(93, 56, 39, 0.2)' : '0 8px 24px rgba(207, 141, 96, 0.16)';
 }
 
+/**
+ * La sombra de lo que va pegado abajo en la lista del editor, hacia arriba: la
+ * separa de los ejercicios que pasan por debajo, en claro y en oscuro.
+ */
+export function sombraDelPie(paleta: Paleta): string {
+  return paleta === PALETAS.claro
+    ? '0 -2px 6px rgba(31, 28, 26, 0.05), 0 -10px 28px rgba(31, 28, 26, 0.1)'
+    : '0 -10px 28px rgba(0, 0, 0, 0.45)';
+}
+
 /** La paleta del modo que tiene el móvil ahora. */
 export function usePaleta(): Paleta {
   return PALETAS[useColorScheme() === 'dark' ? 'oscuro' : 'claro'];

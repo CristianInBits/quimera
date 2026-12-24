@@ -20,6 +20,7 @@ import Raiz from '@/app/_layout';
 import Apuntar from '@/app/apuntar';
 import ApuntarGimnasio from '@/app/apuntar/gimnasio';
 import { SEGUNDOS_PARA_DESHACER } from '@/componentes/AvisoDeshacer';
+import { ESPERA_TRAS_CAMBIAR } from '@/componentes/useEspera';
 import { p, puertaDe } from '@/datos/base';
 import * as entrenos from '@/datos/entrenos';
 import { guardarEntrenoEn } from '@/datos/entrenos';
@@ -114,13 +115,31 @@ async function abrirElEditor() {
   await fireEvent.press(await screen.findByText('Apuntar un entreno'));
   await fireEvent.press(await screen.findByLabelText('Gimnasio'));
   await screen.findByText('Añadir ejercicio');
+  await dejarPasar(ESPERA_TRAS_CAMBIAR);
   return app;
 }
 
+/**
+ * Toca algo por su texto, como lo haría una persona, que antes lo ve: nada hace
+ * caso durante el medio segundo de después de salir, de cambiar los ejercicios o
+ * de cerrarse el selector.
+ */
+async function tocar(texto: string | RegExp) {
+  await dejarPasar(ESPERA_TRAS_CAMBIAR);
+  await fireEvent.press(screen.getByText(texto));
+}
+
+/** Lo mismo, por lo que dice el lector de pantalla. */
+async function tocarEtiqueta(etiqueta: string | RegExp) {
+  await dejarPasar(ESPERA_TRAS_CAMBIAR);
+  await fireEvent.press(screen.getByLabelText(etiqueta));
+}
+
 async function anadir(grupo: string | null, ejercicio: string) {
-  await fireEvent.press(screen.getByText('Añadir ejercicio'));
-  if (grupo !== null) await fireEvent.press(await screen.findByText(grupo));
-  await fireEvent.press(await screen.findByText(ejercicio));
+  await tocar('Añadir ejercicio');
+  if (grupo !== null) await tocar(grupo);
+  await tocar(ejercicio);
+  await dejarPasar(ESPERA_TRAS_CAMBIAR);
 }
 
 /** Añade un press banca y apunta 60 kg por 8 en su primera serie. */
@@ -128,6 +147,24 @@ async function apuntarUnPress() {
   await anadir(null, 'Press banca');
   await fireEvent.changeText(await screen.findByLabelText('Peso (kg)'), '60');
   await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '8');
+}
+
+/**
+ * Entrena un press banca: apunta 60 kg por 8 en su primera serie, toca
+ * «Entrenar», marca estas series y vuelve a la lista. Lo último que se toca es
+ * «Lista»: el entreno sigue en marcha.
+ */
+async function entrenarUnPress(series = 1) {
+  await apuntarUnPress();
+  await tocar('Entrenar');
+  for (let i = 0; i < series; i += 1) {
+    if (i > 0) await tocar('Empezar otra serie');
+    await tocar('Serie hecha');
+  }
+  // Los avisos de las marcas se van, para mirar los de cada prueba.
+  await dejarPasar(SEGUNDOS_PARA_DESHACER * 1000);
+  await fireEvent.press(screen.getByText('Lista'));
+  await dejarPasar(ESPERA_TRAS_CAMBIAR);
 }
 
 /** El momento de ahora hace unos días, o dentro de unos días con un número negativo; con una hora, a esa hora en punto. */
@@ -229,9 +266,9 @@ describe('Apuntar un entreno de gimnasio', () => {
     await apuntarUnPress();
     await dejarPasar();
     await testRouter.back('/apuntar');
-    await fireEvent.press(await screen.findByLabelText('Gimnasio, tienes uno a medias'));
+    await tocarEtiqueta('Gimnasio, tienes uno a medias');
     await screen.findByText('60 kg × 8');
-    await fireEvent.press(screen.getByText('Descartar este entreno'));
+    await tocar('Descartar este entreno');
     const botones = alerta.mock.calls[alerta.mock.calls.length - 1][2] ?? [];
     await act(async () => botones.find((b) => b.text === 'Descartar')?.onPress?.());
     await dejarPasar();
@@ -347,9 +384,9 @@ describe('Apuntar un entreno de gimnasio', () => {
     await apuntarUnPress();
     await dejarPasar();
     await testRouter.back('/apuntar');
-    await fireEvent.press(await screen.findByLabelText('Gimnasio, tienes uno a medias'));
+    await tocarEtiqueta('Gimnasio, tienes uno a medias');
     await screen.findByText('60 kg × 8');
-    await fireEvent.press(screen.getByLabelText('Quitar Press banca'));
+    await tocarEtiqueta('Quitar Press banca');
     await anadir('Core', 'Plancha');
     expect(screen.getByText(/^Ayer, [0-9]{2}:[0-9]{2}$/)).toBeOnTheScreen();
   });
@@ -391,7 +428,7 @@ describe('Apuntar un entreno de gimnasio', () => {
     expect(screen.getByText('Ayer, 07:30')).toBeOnTheScreen();
     // Y uno sin nada elegido, pero con un ejercicio: el de la víspera sigue siendo de la víspera.
     await testRouter.back('/apuntar');
-    await fireEvent.press(await screen.findByLabelText('Gimnasio'));
+    await tocarEtiqueta('Gimnasio');
     await screen.findByText('Añadir ejercicio');
     await anadir(null, 'Press banca');
     await hastaMananaAMediodia();
@@ -421,59 +458,61 @@ describe('Apuntar un entreno de gimnasio', () => {
     expect(screen.getByLabelText('Peso (kg por mancuerna)').props.value).toBe('2,5');
   });
 
-  it('con las series marcadas como hechas, la duración se mide sola', async () => {
+  it('entrenando, la duración se mide sola, desde que se toca «Entrenar» hasta la última marca', async () => {
     const app = await abrirElEditor();
+    expect(screen.getByText('Escríbela, o toca «Entrenar» y se medirá sola.')).toBeOnTheScreen();
     await apuntarUnPress();
-    await fireEvent.press(screen.getByText('Serie hecha'));
-    await fireEvent.press(screen.getByLabelText('Añadir una serie de Press banca'));
-    await fireEvent.press(await screen.findByText('Igual que la anterior (60 kg × 8)'));
+    await tocar('Entrenar');
+    await tocar('Serie hecha');
+    await tocar('Empezar otra serie');
     await dejarPasar(20 * 60_000);
-    await fireEvent.press(screen.getByText('Serie hecha'));
-    await fireEvent.press(screen.getByLabelText('8, duro'));
-    expect(screen.getByText('20 minutos entre la primera serie hecha y la última. Si fue más, escríbelo.')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Guardar'));
+    await tocar('Serie hecha');
+    await dejarPasar(5 * 60_000);
+    await tocar('Acabar');
+    await tocarEtiqueta('8, duro');
+    expect(
+      screen.getByText('20 minutos, desde que tocaste «Entrenar» hasta lo último que marcaste. Si no fue así, escríbelo.'),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText('Duración en minutos').props.placeholder).toBe('20');
+    await tocar('Guardar');
 
     await waitFor(() => expect(app.getPathname()).toBe('/'));
     expect(mockBase.mirar('SELECT duracion_ms, esfuerzo FROM entreno')).toEqual([{ duracion_ms: 1_200_000, esfuerzo: 8 }]);
     expect(mockBase.mirar('SELECT COUNT(*) AS n FROM serie')).toEqual([{ n: 2 }]);
   });
 
-  /** Añade una serie igual que la anterior y la marca como hecha. */
-  async function otraSerieIgual() {
-    await fireEvent.press(screen.getByLabelText('Añadir una serie de Press banca'));
-    await fireEvent.press(await screen.findByText('Igual que la anterior (60 kg × 8)'));
-    await fireEvent.press(screen.getByText('Serie hecha'));
-  }
-
   it('lo que se descansó después de una serie hecha se escribe al volver a abrirla, y se guarda al lado de lo previsto', async () => {
     const app = await abrirElEditor();
     await apuntarUnPress();
     // Sin hacer, la serie no pregunta por su descanso.
     expect(screen.queryByText('Descansaste después (segundos)')).toBeNull();
-    await fireEvent.press(screen.getByText('Serie hecha'));
-    await otraSerieIgual();
-    await fireEvent.press(screen.getByLabelText(/^Descansos de Press banca/));
+    await tocarEtiqueta('Quitar Press banca');
+    await entrenarUnPress(2);
+    await tocar('Seguir entrenando');
+    await tocar('Acabar');
+    await tocarEtiqueta(/^Descansos de Press banca/);
     await fireEvent.changeText(screen.getByLabelText('Descanso entre series de Press banca, en segundos'), '90');
 
-    await fireEvent.press(screen.getByLabelText('Serie 1: 60 kg × 8, hecha'));
+    await tocarEtiqueta('Serie 1: 60 kg × 8, hecha');
     expect(screen.getByText('Vale lo previsto: 1:30.')).toBeOnTheScreen();
     await fireEvent.changeText(screen.getByLabelText('Descanso después de la serie 1, en segundos'), '102');
     expect(screen.getByText('1:42')).toBeOnTheScreen();
     // Detrás de la última serie del último ejercicio no hay nada previsto.
-    await fireEvent.press(screen.getByLabelText('Serie 2: 60 kg × 8, hecha'));
+    await tocarEtiqueta('Serie 2: 60 kg × 8, hecha');
     expect(screen.getByText('Sin medir.')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByLabelText('Subir Descanso después de la serie 2, en segundos'));
+    await tocarEtiqueta('Subir Descanso después de la serie 2, en segundos');
 
     // Va en el borrador: al salir y volver, sigue ahí.
     await dejarPasar();
     await testRouter.back('/apuntar');
-    await fireEvent.press(await screen.findByLabelText('Gimnasio, tienes uno a medias'));
-    await fireEvent.press(await screen.findByLabelText('Serie 1: 60 kg × 8, hecha'));
+    await tocarEtiqueta('Gimnasio, tienes uno a medias');
+    await screen.findByLabelText('Serie 1: 60 kg × 8, hecha');
+    await tocarEtiqueta('Serie 1: 60 kg × 8, hecha');
     expect(screen.getByLabelText('Descanso después de la serie 1, en segundos').props.value).toBe('102');
 
-    await fireEvent.press(screen.getByLabelText('7, duro'));
+    await tocarEtiqueta('7, duro');
     await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '45');
-    await fireEvent.press(screen.getByText('Guardar'));
+    await tocar('Guardar');
     await waitFor(() => expect(app.getPathname()).toBe('/'));
     expect(mockBase.mirar('SELECT ronda, descanso_ms AS vale, descanso_escrito_ms AS escrito FROM serie ORDER BY ronda')).toEqual([
       { ronda: 1, vale: 102_000, escrito: 90_000 },
@@ -484,8 +523,7 @@ describe('Apuntar un entreno de gimnasio', () => {
 
   it('quitar la marca se lleva lo que se descansó después, y Deshacer devuelve las dos cosas', async () => {
     await abrirElEditor();
-    await apuntarUnPress();
-    await fireEvent.press(screen.getByText('Serie hecha'));
+    await entrenarUnPress();
     await fireEvent.press(screen.getByLabelText('Serie 1: 60 kg × 8, hecha'));
     await fireEvent.changeText(screen.getByLabelText('Descanso después de la serie 1, en segundos'), '102');
     await fireEvent.press(screen.getByText(/^Quitar la marca de las/));
@@ -499,11 +537,10 @@ describe('Apuntar un entreno de gimnasio', () => {
     expect(screen.getByLabelText('Descanso después de la serie 1, en segundos').props.value).toBe('102');
   });
 
-  it('lo que se puede deshacer cierra el teclado, que taparía el aviso; marcar una serie o escribir, no', async () => {
-    const cerrarElTeclado = espiar(jest.spyOn(Keyboard, 'dismiss'));
+  it('lo que se puede deshacer cierra el teclado, que taparía el aviso; escribir, no', async () => {
     await abrirElEditor();
-    await apuntarUnPress();
-    await fireEvent.press(screen.getByText('Serie hecha'));
+    await entrenarUnPress();
+    const cerrarElTeclado = espiar(jest.spyOn(Keyboard, 'dismiss'));
     await fireEvent.press(screen.getByLabelText('Serie 1: 60 kg × 8, hecha'));
     await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '9');
     expect(cerrarElTeclado).not.toHaveBeenCalled();
@@ -517,9 +554,7 @@ describe('Apuntar un entreno de gimnasio', () => {
   it('dos marcas quitadas seguidas dan dos avisos: el segundo dura sus segundos enteros, y el lector de pantalla lo dice otra vez', async () => {
     const anuncio = espiar(jest.spyOn(AccessibilityInfo, 'announceForAccessibility'));
     await abrirElEditor();
-    await apuntarUnPress();
-    await fireEvent.press(screen.getByText('Serie hecha'));
-    await otraSerieIgual();
+    await entrenarUnPress(2);
     anuncio.mockClear();
     const casiTodoElAviso = (SEGUNDOS_PARA_DESHACER - 1) * 1000;
     for (const numero of [1, 2]) {
@@ -537,9 +572,9 @@ describe('Apuntar un entreno de gimnasio', () => {
 
   it('una serie marcada como hecha y sin números no se queda fuera en silencio: se dice cuál es, y no se guarda nada', async () => {
     await abrirElEditor();
-    await apuntarUnPress();
-    await fireEvent.press(screen.getByLabelText('Añadir una serie de Press banca'));
-    await fireEvent.press(await screen.findByText('Serie hecha'));
+    await entrenarUnPress(2);
+    await fireEvent.press(screen.getByLabelText('Serie 2: 60 kg × 8, hecha'));
+    for (const campo of ['Peso (kg)', 'Repeticiones']) await fireEvent.changeText(screen.getByLabelText(campo), '');
     await fireEvent.press(screen.getByLabelText('7, duro'));
     await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '45');
     await fireEvent.press(screen.getByText('Guardar'));
@@ -553,58 +588,53 @@ describe('Apuntar un entreno de gimnasio', () => {
   it('la marca de una serie hecha se quita con su botón: la serie sigue abierta, y el lector de pantalla lo dice', async () => {
     const anuncio = espiar(jest.spyOn(AccessibilityInfo, 'announceForAccessibility'));
     await abrirElEditor();
-    await apuntarUnPress();
-    // El simulado viene con las llamadas de las pruebas de antes: solo cuentan las de esta.
-    anuncio.mockClear();
-    await fireEvent.press(screen.getByText('Serie hecha'));
-    expect(anuncio.mock.calls).toEqual([['Serie 1 hecha.']]);
+    await entrenarUnPress();
     await fireEvent.press(screen.getByLabelText('Serie 1: 60 kg × 8, hecha'));
+    // El simulado viene con las llamadas de antes: solo cuentan las de quitar la marca.
     anuncio.mockClear();
     await fireEvent.press(screen.getByText(/^Quitar la marca de las [0-9]{2}:[0-9]{2}$/));
-    expect(screen.getByText('Serie hecha')).toBeOnTheScreen();
+    // En su sitio sale lo que se puede hacer con ella ahora.
+    expect(screen.getByText('Hacer ahora')).toBeOnTheScreen();
     expect(screen.getByLabelText('Serie 1: 60 kg × 8')).toBeOnTheScreen();
+    expect(screen.getByTestId('panel')).toBeOnTheScreen();
     expect(anuncio.mock.calls).toEqual([['Marca quitada. Se puede deshacer.']]);
   });
 
   it('quitar un ejercicio se puede deshacer', async () => {
     await abrirElEditor();
     await apuntarUnPress();
-    await fireEvent.press(screen.getByLabelText('Quitar Press banca'));
+    await tocarEtiqueta('Quitar Press banca');
     expect(screen.queryByText('60 kg × 8')).toBeNull();
-    await fireEvent.press(await screen.findByText('Deshacer'));
+    await tocar('Deshacer');
     expect(await screen.findByText('60 kg × 8')).toBeOnTheScreen();
   });
 
   it('dos ejercicios se enlazan en una superserie, se apuntan vuelta a vuelta y se guardan en un bloque', async () => {
-    const anuncio = espiar(jest.spyOn(AccessibilityInfo, 'announceForAccessibility'));
     const app = await abrirElEditor();
     await apuntarUnPress();
     await anadir('Espalda', 'Remo con barra');
     await fireEvent.changeText(await screen.findByLabelText('Peso (kg)'), '50');
     await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '10');
-    await fireEvent.press(screen.getByText('Enlazar en superserie con Remo con barra'));
+    await tocar('Enlazar en superserie con Remo con barra');
     expect(screen.getByText('SUPERSERIE')).toBeOnTheScreen();
     expect(screen.getByText('Press banca + Remo con barra')).toBeOnTheScreen();
 
-    // Al marcar hecho el press de una vuelta, se abre el remo de la misma vuelta.
-    await fireEvent.press(screen.getByLabelText('Añadir una vuelta a la superserie de Press banca y Remo con barra'));
-    await fireEvent.press(await screen.findByText('Igual que la anterior (60 kg × 8)'));
-    await fireEvent.press(screen.getByText('Serie hecha'));
-    // El botón desaparece: el lector de pantalla dice adónde se ha ido.
-    expect(anuncio).toHaveBeenCalledWith('Hecha. Ahora, Remo con barra, vuelta 2.');
-    await fireEvent.press(await screen.findByText('Igual que la anterior (50 kg × 10)'));
+    await tocarEtiqueta('Añadir una vuelta a la superserie de Press banca y Remo con barra');
+    await tocar('Igual que la anterior (60 kg × 8)');
+    await tocarEtiqueta('Vuelta 2, Remo con barra: Sin apuntar');
+    await tocar('Igual que la anterior (50 kg × 10)');
     expect(screen.getByLabelText('Vuelta 2, Remo con barra: 50 kg × 10')).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByLabelText(/^Descansos de la superserie de Press banca y Remo con barra/));
+    await tocarEtiqueta(/^Descansos de la superserie de Press banca y Remo con barra/);
     await fireEvent.changeText(
       screen.getByLabelText('Descanso entre vueltas de la superserie de Press banca y Remo con barra, en segundos'),
       '90',
     );
     expect(screen.getByText('1:30')).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByLabelText('7, duro'));
+    await tocarEtiqueta('7, duro');
     await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '30');
-    await fireEvent.press(screen.getByText('Guardar'));
+    await tocar('Guardar');
 
     await waitFor(() => expect(app.getPathname()).toBe('/'));
     expect(mockBase.mirar('SELECT COUNT(*) AS n FROM bloque')).toEqual([{ n: 1 }]);
@@ -626,10 +656,11 @@ describe('Apuntar un entreno de gimnasio', () => {
     await abrirElEditor();
     await anadir('Brazo', 'Curl con mancuernas');
     // El segundo: el nombre sale ya en el editor, y el de la lista va detrás.
-    await fireEvent.press(screen.getByText('Añadir ejercicio'));
+    await tocar('Añadir ejercicio');
+    await dejarPasar(ESPERA_TRAS_CAMBIAR);
     const enLaLista = await screen.findAllByText('Curl con mancuernas');
     await fireEvent.press(enLaLista[enLaLista.length - 1]);
-    await fireEvent.press(screen.getByText('Enlazar en superserie con Curl con mancuernas'));
+    await tocar('Enlazar en superserie con Curl con mancuernas');
     expect(screen.getAllByText('Curl con mancuernas: peso por mancuerna')).toHaveLength(2);
     expect(screen.getByLabelText('Vuelta 1, Curl con mancuernas (el 2.º): Sin apuntar')).toBeOnTheScreen();
     // Dos notas iguales no dan claves repetidas.
@@ -641,8 +672,8 @@ describe('Apuntar un entreno de gimnasio', () => {
     await apuntarUnPress();
     await anadir('Espalda', 'Remo con barra');
     await fireEvent.changeText(await screen.findByLabelText('Repeticiones'), '10');
-    await fireEvent.press(screen.getByText('Enlazar en superserie con Remo con barra'));
-    await fireEvent.press(screen.getByLabelText('Separar la superserie de Press banca y Remo con barra'));
+    await tocar('Enlazar en superserie con Remo con barra');
+    await tocarEtiqueta('Separar la superserie de Press banca y Remo con barra');
     expect(screen.queryByText('SUPERSERIE')).toBeNull();
     expect(screen.getByLabelText('Serie 1: 60 kg × 8')).toBeOnTheScreen();
     expect(screen.getByLabelText('Serie 1: 10 reps')).toBeOnTheScreen();
@@ -651,16 +682,16 @@ describe('Apuntar un entreno de gimnasio', () => {
 
   it('la carrera en cinta se apunta con su distancia y sus minutos, y se guarda como un bloque de carrera', async () => {
     const app = await abrirElEditor();
-    await fireEvent.press(screen.getByLabelText('Añadir una carrera en cinta, como el calentamiento'));
-    await fireEvent.press(screen.getByLabelText('Subir Distancia de la carrera en cinta, en kilómetros'));
-    await fireEvent.press(screen.getByLabelText('Subir Distancia de la carrera en cinta, en kilómetros'));
+    await tocarEtiqueta('Añadir una carrera en cinta, como el calentamiento');
+    await tocarEtiqueta('Subir Distancia de la carrera en cinta, en kilómetros');
+    await tocarEtiqueta('Subir Distancia de la carrera en cinta, en kilómetros');
     expect(screen.getByLabelText('Distancia de la carrera en cinta, en kilómetros').props.value).toBe('1');
     await fireEvent.changeText(screen.getByLabelText('Distancia de la carrera en cinta, en kilómetros'), '2,35');
     await fireEvent.changeText(screen.getByLabelText('Tiempo de la carrera en cinta, en minutos'), '12');
     await apuntarUnPress();
-    await fireEvent.press(screen.getByLabelText('7, duro'));
+    await tocarEtiqueta('7, duro');
     await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '45');
-    await fireEvent.press(screen.getByText('Guardar'));
+    await tocar('Guardar');
 
     await waitFor(() => expect(app.getPathname()).toBe('/'));
     expect(mockBase.mirar('SELECT orden, metros_corridos, tiempo_ms FROM bloque ORDER BY orden')).toEqual([
@@ -671,11 +702,11 @@ describe('Apuntar un entreno de gimnasio', () => {
 
   it('una carrera sin distancia no se guarda, y lo dice', async () => {
     await abrirElEditor();
-    await fireEvent.press(screen.getByLabelText('Añadir una carrera en cinta, como el calentamiento'));
+    await tocarEtiqueta('Añadir una carrera en cinta, como el calentamiento');
     await fireEvent.changeText(screen.getByLabelText('Tiempo de la carrera en cinta, en minutos'), '10');
-    await fireEvent.press(screen.getByLabelText('3, suave'));
+    await tocarEtiqueta('3, suave');
     await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '15');
-    await fireEvent.press(screen.getByText('Guardar'));
+    await tocar('Guardar');
     await dejarPasar();
     expect(screen.getByText('Carrera en cinta: falta la distancia.')).toBeOnTheScreen();
     expect(guardados()).toBe(0);
@@ -683,7 +714,7 @@ describe('Apuntar un entreno de gimnasio', () => {
 
   it('el descanso antes del siguiente se apunta en la carrera y en un ejercicio, y el último bloque no lo enseña', async () => {
     const app = await abrirElEditor();
-    await fireEvent.press(screen.getByLabelText('Añadir una carrera en cinta, como el calentamiento'));
+    await tocarEtiqueta('Añadir una carrera en cinta, como el calentamiento');
     await fireEvent.changeText(screen.getByLabelText('Distancia de la carrera en cinta, en kilómetros'), '2');
     // Sola, la carrera es el último bloque: no tiene descansos que apuntar.
     expect(screen.queryByLabelText(/^Descansos de la carrera en cinta/)).toBeNull();
@@ -693,24 +724,24 @@ describe('Apuntar un entreno de gimnasio', () => {
     await anadir('Espalda', 'Remo con barra');
     await fireEvent.changeText(await screen.findByLabelText('Repeticiones'), '10');
 
-    await fireEvent.press(screen.getByLabelText(/^Descansos de la carrera en cinta/));
+    await tocarEtiqueta(/^Descansos de la carrera en cinta/);
     await fireEvent.changeText(screen.getByLabelText('Descanso después de la carrera en cinta, en segundos'), '120');
     expect(screen.getByLabelText('Descansos de la carrera en cinta: 2:00 antes del siguiente')).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByLabelText(/^Descansos de Press banca/));
+    await tocarEtiqueta(/^Descansos de Press banca/);
     await fireEvent.changeText(screen.getByLabelText('Descanso después de Press banca, en segundos'), '0');
     expect(screen.getByLabelText('Descansos de Press banca: sin parar antes del siguiente')).toBeOnTheScreen();
 
     // El remo es el último: tiene el descanso entre series, pero no el de después.
-    await fireEvent.press(screen.getByLabelText(/^Descansos de Remo con barra/));
-    await fireEvent.press(screen.getByLabelText('Subir Descanso entre series de Remo con barra, en segundos'));
-    await fireEvent.press(screen.getByLabelText('Subir Descanso entre series de Remo con barra, en segundos'));
+    await tocarEtiqueta(/^Descansos de Remo con barra/);
+    await tocarEtiqueta('Subir Descanso entre series de Remo con barra, en segundos');
+    await tocarEtiqueta('Subir Descanso entre series de Remo con barra, en segundos');
     expect(screen.getByLabelText('Descanso entre series de Remo con barra, en segundos').props.value).toBe('30');
     expect(screen.queryByLabelText('Descanso después de Remo con barra, en segundos')).toBeNull();
 
-    await fireEvent.press(screen.getByLabelText('7, duro'));
+    await tocarEtiqueta('7, duro');
     await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '45');
-    await fireEvent.press(screen.getByText('Guardar'));
+    await tocar('Guardar');
     await waitFor(() => expect(app.getPathname()).toBe('/'));
     expect(mockBase.mirar('SELECT orden, descanso_ms, descanso_escrito_ms FROM bloque ORDER BY orden')).toEqual([
       { orden: 1, descanso_ms: 120_000, descanso_escrito_ms: 120_000 },
@@ -729,15 +760,15 @@ describe('Apuntar un entreno de gimnasio', () => {
     await fireEvent.changeText(await screen.findByLabelText('Repeticiones'), '8');
     await anadir('Espalda', 'Remo con barra');
     await fireEvent.changeText(await screen.findByLabelText('Repeticiones'), '10');
-    await fireEvent.press(screen.getByText('Enlazar en superserie con Remo con barra'));
-    await fireEvent.press(screen.getByLabelText(/^Descansos de la superserie de Press banca y Remo con barra/));
+    await tocar('Enlazar en superserie con Remo con barra');
+    await tocarEtiqueta(/^Descansos de la superserie de Press banca y Remo con barra/);
     await fireEvent.changeText(
       screen.getByLabelText('Descanso entre vueltas de la superserie de Press banca y Remo con barra, en segundos'),
       '90',
     );
     await dejarPasar();
     await testRouter.back('/apuntar');
-    await fireEvent.press(await screen.findByLabelText('Gimnasio, tienes uno a medias'));
+    await tocarEtiqueta('Gimnasio, tienes uno a medias');
     expect(await screen.findByText('SUPERSERIE')).toBeOnTheScreen();
     expect(screen.getByLabelText('Descansos de la superserie de Press banca y Remo con barra: 1:30 entre vueltas')).toBeOnTheScreen();
     expect(screen.queryByText(/no sabe leer/)).toBeNull();
@@ -748,11 +779,11 @@ describe('Apuntar un entreno de gimnasio', () => {
     await apuntarUnPress();
     await anadir('Espalda', 'Remo con barra');
     await fireEvent.changeText(await screen.findByLabelText('Repeticiones'), '10');
-    await fireEvent.press(screen.getByLabelText(/^Descansos de Press banca/));
+    await tocarEtiqueta(/^Descansos de Press banca/);
     await fireEvent.changeText(screen.getByLabelText('Descanso después de Press banca, en segundos'), '120');
-    await fireEvent.press(screen.getByText('Enlazar en superserie con Remo con barra'));
+    await tocar('Enlazar en superserie con Remo con barra');
     expect(screen.getByText('SUPERSERIE')).toBeOnTheScreen();
-    await fireEvent.press(await screen.findByText('Deshacer'));
+    await tocar('Deshacer');
     expect(screen.queryByText('SUPERSERIE')).toBeNull();
     expect(screen.getByLabelText('Descansos de Press banca: 2:00 antes del siguiente')).toBeOnTheScreen();
     expect(screen.getByLabelText('Serie 1: 10 reps')).toBeOnTheScreen();
@@ -760,20 +791,20 @@ describe('Apuntar un entreno de gimnasio', () => {
 
   it('quitar la carrera se puede deshacer, y quitar una vuelta de una superserie quita solo esa vuelta', async () => {
     await abrirElEditor();
-    await fireEvent.press(screen.getByLabelText('Añadir una carrera en cinta, como el calentamiento'));
+    await tocarEtiqueta('Añadir una carrera en cinta, como el calentamiento');
     await fireEvent.changeText(screen.getByLabelText('Distancia de la carrera en cinta, en kilómetros'), '2');
-    await fireEvent.press(screen.getByLabelText('Quitar la carrera en cinta'));
+    await tocarEtiqueta('Quitar la carrera en cinta');
     expect(screen.queryByLabelText('Distancia de la carrera en cinta, en kilómetros')).toBeNull();
-    await fireEvent.press(await screen.findByText('Deshacer'));
+    await tocar('Deshacer');
     expect(screen.getByLabelText('Distancia de la carrera en cinta, en kilómetros').props.value).toBe('2');
 
     await anadir(null, 'Press banca');
     await fireEvent.changeText(await screen.findByLabelText('Repeticiones'), '8');
     await anadir('Espalda', 'Remo con barra');
     await fireEvent.changeText(await screen.findByLabelText('Repeticiones'), '10');
-    await fireEvent.press(screen.getByText('Enlazar en superserie con Remo con barra'));
-    await fireEvent.press(screen.getByLabelText('Añadir una vuelta a la superserie de Press banca y Remo con barra'));
-    await fireEvent.press(screen.getByText('Quitar la vuelta 2'));
+    await tocar('Enlazar en superserie con Remo con barra');
+    await tocarEtiqueta('Añadir una vuelta a la superserie de Press banca y Remo con barra');
+    await tocar('Quitar la vuelta 2');
     expect(screen.queryByLabelText(/^Vuelta 2,/)).toBeNull();
     expect(screen.getByLabelText('Vuelta 1, Press banca: 8 reps')).toBeOnTheScreen();
     expect(screen.getByText('SUPERSERIE')).toBeOnTheScreen();
@@ -781,7 +812,7 @@ describe('Apuntar un entreno de gimnasio', () => {
 
   it('enlazar no mueve ni quita la carrera de delante ni el ejercicio de detrás', async () => {
     const app = await abrirElEditor();
-    await fireEvent.press(screen.getByLabelText('Añadir una carrera en cinta, como el calentamiento'));
+    await tocarEtiqueta('Añadir una carrera en cinta, como el calentamiento');
     await fireEvent.changeText(screen.getByLabelText('Distancia de la carrera en cinta, en kilómetros'), '2');
     await anadir(null, 'Press banca');
     await fireEvent.changeText(await screen.findByLabelText('Repeticiones'), '8');
@@ -789,13 +820,13 @@ describe('Apuntar un entreno de gimnasio', () => {
     await fireEvent.changeText(await screen.findByLabelText('Repeticiones'), '10');
     await anadir('Core', 'Plancha');
     await fireEvent.changeText(await screen.findByLabelText('Segundos'), '60');
-    await fireEvent.press(screen.getByText('Enlazar en superserie con Remo con barra'));
-    await fireEvent.press(screen.getByLabelText(/^Separar la superserie/));
-    await fireEvent.press(screen.getByText('Enlazar en superserie con Remo con barra'));
+    await tocar('Enlazar en superserie con Remo con barra');
+    await tocarEtiqueta(/^Separar la superserie/);
+    await tocar('Enlazar en superserie con Remo con barra');
 
-    await fireEvent.press(screen.getByLabelText('7, duro'));
+    await tocarEtiqueta('7, duro');
     await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '45');
-    await fireEvent.press(screen.getByText('Guardar'));
+    await tocar('Guardar');
     await waitFor(() => expect(app.getPathname()).toBe('/'));
     expect(
       mockBase.mirar(
@@ -829,9 +860,9 @@ describe('Apuntar un entreno de gimnasio', () => {
     // El dibujo va sobre su escenario, que el lector de pantalla salta: al lado está la cifra.
     const dibujo = () => screen.getByTestId('mascota', { includeHiddenElements: true }).props.source.testUri;
     expect(dibujo()).toMatch(/rinoceronte\.png$/);
-    await fireEvent.press(screen.getByLabelText('7, duro'));
+    await tocarEtiqueta('7, duro');
     expect(dibujo()).toMatch(/rinoceronte-4\.png$/);
-    await fireEvent.press(screen.getByLabelText('10, máximo'));
+    await tocarEtiqueta('10, máximo');
     expect(dibujo()).toMatch(/rinoceronte-5\.png$/);
   });
 
@@ -1021,7 +1052,7 @@ describe('Apuntar un entreno de gimnasio', () => {
     expect(duracion).toHaveStyle({ gap: 6 });
     const [primero, explicacion] = duracion.children as (typeof fila)[];
     expect(primero).toBe(fila);
-    expect(String(explicacion.props.children)).toMatch(/^Escríbela, o marca las series/);
+    expect(explicacion.props.children).toBe('Escríbela, o toca «Entrenar» y se medirá sola.');
     expect(StyleSheet.flatten(explicacion.props.style)).toMatchObject({
       fontSize: 14,
       marginHorizontal: 4,
@@ -1043,7 +1074,7 @@ describe('Apuntar un entreno de gimnasio', () => {
         });
       }
       expect(screen.getByLabelText('Duración en minutos').props.placeholderTextColor).toBe(paleta.textoTenue);
-      expect(StyleSheet.flatten(screen.getByText(/^Escríbela, o marca las series/).props.style)).toMatchObject({
+      expect(StyleSheet.flatten(screen.getByText(/^Escríbela, o toca/).props.style)).toMatchObject({
         color: paleta.textoTenue,
       });
     },
@@ -1116,12 +1147,12 @@ describe('Apuntar un entreno de gimnasio', () => {
   });
 
   it.each([
-    ['al tocar Deshacer', async () => fireEvent.press(screen.getByText('Deshacer'))],
+    ['al tocar Deshacer', async () => tocar('Deshacer')],
     ['solo, a los pocos segundos', async () => dejarPasar(SEGUNDOS_PARA_DESHACER * 1000)],
   ])('ido el aviso %s, su hueco se queda mientras se vea, y se quita al subir por encima de él', async (_como, irse) => {
     await abrirElEditor();
     await apuntarUnPress();
-    await fireEvent.press(screen.getByLabelText('Quitar Press banca'));
+    await tocarEtiqueta('Quitar Press banca');
     await fireEvent.layout(screen.getByTestId('aviso-deshacer'), { x: 16, y: 700, width: 358, height: 56 });
     await irse();
     await dejarPasar(1000);
@@ -1144,10 +1175,10 @@ describe('Apuntar un entreno de gimnasio', () => {
   it('ido el aviso, bajando no se quita su hueco aunque no se vea: el final encogería con la lista entrando en él', async () => {
     await abrirElEditor();
     await apuntarUnPress();
-    await fireEvent.press(screen.getByLabelText('Quitar Press banca'));
+    await tocarEtiqueta('Quitar Press banca');
     await fireEvent.layout(screen.getByTestId('aviso-deshacer'), { x: 16, y: 700, width: 358, height: 56 });
     await desplazar({ hasta: 1000, de: 2000 });
-    await fireEvent.press(screen.getByText('Deshacer'));
+    await tocar('Deshacer');
     await dejarPasar(1000);
     // Bajando hacia el final, con el hueco todavía por debajo de lo que se ve.
     await desplazar({ hasta: 1050, de: 2000 });
@@ -1226,15 +1257,15 @@ describe('Apuntar un entreno de gimnasio', () => {
 
       // Con el aviso a la vista, de 56, también por encima de él.
       await anadir('Espalda', 'Remo con barra');
-      await fireEvent.press(screen.getByLabelText('Quitar Remo con barra'));
+      await tocarEtiqueta('Quitar Remo con barra');
       await fireEvent.layout(screen.getByTestId('aviso-deshacer'), { x: 16, y: 700, width: 358, height: 56 });
-      await fireEvent.press(screen.getByRole('button', { name: 'Serie 1: Sin apuntar' }));
+      await tocarEtiqueta('Serie 1: Sin apuntar');
       desplazar.mockClear();
       await medirElPanel();
       expect(desplazar).toHaveBeenLastCalledWith({ y: 100 + 34 + 16 + 56 + 16, animated: true });
 
       // Ido el aviso, ya no cuenta, aunque el final no haya encogido todavía. La serie sigue abierta.
-      await fireEvent.press(screen.getByText('Deshacer'));
+      await tocar('Deshacer');
       desplazar.mockClear();
       await medirElPanel();
       expect(desplazar).toHaveBeenLastCalledWith({ y: 100 + 34 + 16, animated: true });

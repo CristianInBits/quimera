@@ -35,24 +35,39 @@ describe('Un botón', () => {
     expect(caja('Guardar').boxShadow).toBeUndefined();
   });
 
-  it('el principal lleva la sombra de su color, y los demás no, ni siquiera el relleno', async () => {
+  it('el principal lleva la sombra de su color, como el grande, y los demás no, ni siquiera el relleno', async () => {
     await render(
       <>
         <Boton titulo="Guardar" variante="principal" alPulsar={() => {}} />
         <Boton titulo="Corregir" variante="secundario" alPulsar={() => {}} />
-        <Boton titulo="Serie hecha" variante="relleno" alPulsar={() => {}} />
+        <Boton titulo="Importar" variante="relleno" alPulsar={() => {}} />
       </>,
     );
     expect(caja('Guardar').boxShadow).toBe(sombraDelBotonPrincipal(PALETAS.claro));
     expect(caja('Corregir').boxShadow).toBeUndefined();
-    expect(caja('Serie hecha').boxShadow).toBeUndefined();
+    expect(caja('Importar').boxShadow).toBeUndefined();
   });
 
-  it('el relleno es el de Serie hecha: más bajo que el principal, con su esquina de control, su relleno y un icono de 18', async () => {
-    await render(<Boton titulo="Serie hecha" icono="hecha" variante="relleno" alPulsar={() => {}} />);
-    expect(caja('Serie hecha')).toMatchObject({ minHeight: 52, borderRadius: 16, paddingHorizontal: 16, gap: 8 });
-    expect(letra('Serie hecha')).toMatchObject({ fontSize: 16, fontWeight: '700' });
-    expect(ladoDelIcono('hecha')).toBe(18 * Dimensions.get('window').fontScale);
+  it('el relleno es el de Importar, en «Tus datos»: más bajo que el principal, con su esquina de control, su relleno y un icono de 18', async () => {
+    await render(<Boton titulo="Importar" icono="bajar" variante="relleno" alPulsar={() => {}} />);
+    expect(caja('Importar')).toMatchObject({ minHeight: 52, borderRadius: 16, paddingHorizontal: 16, gap: 8 });
+    expect(letra('Importar')).toMatchObject({ fontSize: 16, fontWeight: '700' });
+    expect(ladoDelIcono('bajar')).toBe(18 * Dimensions.get('window').fontScale);
+  });
+
+  it('el grande y el mediano son los de «Entrenar»: más altos y con la letra y el icono más grandes', async () => {
+    await render(
+      <>
+        <Boton titulo="Serie hecha" icono="hecha" iconoDetras variante="grande" alPulsar={() => {}} />
+        <Boton titulo="Otro ejercicio" icono="mas" variante="mediano" alPulsar={() => {}} />
+      </>,
+    );
+    expect(caja('Serie hecha')).toMatchObject({ minHeight: 72, borderRadius: 22, paddingHorizontal: 20, gap: 10 });
+    expect(letra('Serie hecha')).toMatchObject({ fontSize: 21, fontWeight: '700' });
+    expect(ladoDelIcono('hecha')).toBe(24 * Dimensions.get('window').fontScale);
+    expect(caja('Otro ejercicio')).toMatchObject({ minHeight: 56, borderRadius: 18, paddingHorizontal: 16, gap: 8 });
+    expect(letra('Otro ejercicio')).toMatchObject({ fontSize: 17, fontWeight: '700' });
+    expect(ladoDelIcono('mas')).toBe(20 * Dimensions.get('window').fontScale);
   });
 
   it('con otro color en un botón sin borde, como Deshacer en el aviso, lo lleva el texto y el borde sigue sin verse', async () => {
@@ -61,8 +76,8 @@ describe('Un botón', () => {
     expect(caja('Deshacer')).toMatchObject({ borderColor: 'transparent' });
   });
 
-  it('con otro color en un botón con borde, lo llevan el texto y el borde', async () => {
-    await render(<Boton titulo="Deshacer" variante="secundario" color="#123456" alPulsar={() => {}} />);
+  it.each(['secundario', 'mediano'] as const)('con otro color en un botón con borde, el %s, lo llevan el texto y el borde', async (variante) => {
+    await render(<Boton titulo="Deshacer" variante={variante} color="#123456" alPulsar={() => {}} />);
     expect(caja('Deshacer')).toMatchObject({ borderColor: '#123456' });
     expect(letra('Deshacer')).toMatchObject({ color: '#123456' });
   });
@@ -81,7 +96,7 @@ describe('Un botón', () => {
   });
 
   it('con iconoDetras, el icono va detrás del texto, como la marca de Serie hecha', async () => {
-    await render(<Boton titulo="Serie hecha" icono="hecha" iconoDetras variante="relleno" alPulsar={() => {}} />);
+    await render(<Boton titulo="Serie hecha" icono="hecha" iconoDetras variante="grande" alPulsar={() => {}} />);
     const boton = screen.getByRole('button', { name: 'Serie hecha' });
     const icono = screen.getByTestId('icono-hecha', { includeHiddenElements: true });
     const texto = screen.getByText('Serie hecha');
@@ -131,10 +146,13 @@ describe.each(['claro', 'oscuro'] as const)('Las clases de botón en modo %s', (
   beforeEach(() => jest.mocked(useColorScheme).mockReturnValue(modo === 'oscuro' ? 'dark' : 'light'));
   afterEach(() => jest.mocked(useColorScheme).mockReturnValue('light'));
 
-  // Solo el principal y el relleno llevan el color de las acciones, y el de error, el suyo: los
-  // demás van en neutros. El icono va en el color del texto de su clase, y la sombra, solo en el principal.
+  // Solo el principal, el grande y el relleno llevan el color de las acciones, y el de error, el suyo:
+  // los demás van en neutros. El icono va en el color del texto de su clase, y la sombra, solo en el
+  // principal y en el grande.
   it.each([
     ['principal', paleta.primario, paleta.primario, paleta.sobrePrimario],
+    ['grande', paleta.primario, paleta.primario, paleta.sobrePrimario],
+    ['mediano', 'transparent', paleta.bordeControl, paleta.texto],
     ['relleno', paleta.primario, paleta.primario, paleta.sobrePrimario],
     ['secundario', 'transparent', paleta.bordeControl, paleta.texto],
     ['tonal', paleta.superficieSuave, paleta.superficieSuave, paleta.texto],
@@ -147,7 +165,9 @@ describe.each(['claro', 'oscuro'] as const)('Las clases de botón en modo %s', (
     await render(<Boton titulo="Probar" icono="mas" variante={variante as VarianteDeBoton} alPulsar={() => {}} />);
     const estilo = caja('Probar');
     expect(estilo).toMatchObject({ backgroundColor: fondo, borderColor: borde, borderWidth: 2 });
-    expect(estilo.boxShadow).toBe(variante === 'principal' ? sombraDelBotonPrincipal(paleta) : undefined);
+    expect(estilo.boxShadow).toBe(
+      variante === 'principal' || variante === 'grande' ? sombraDelBotonPrincipal(paleta) : undefined,
+    );
     expect(estilo.minHeight).toBeGreaterThanOrEqual(48);
     expect(estilo.minWidth).toBeGreaterThanOrEqual(48);
     expect(letra('Probar')).toMatchObject({ color: tinta });

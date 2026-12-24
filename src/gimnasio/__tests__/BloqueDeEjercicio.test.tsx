@@ -5,7 +5,7 @@ import { StyleSheet, useColorScheme } from 'react-native';
 import { anchoEnFila } from '@/componentes/CampoConPasos';
 import type { Ejercicio } from '@/datos/ejercicios';
 import { horaDeInstante } from '@/datos/fechas';
-import { BloqueDeEjercicio, resumenSinPartir } from '@/gimnasio/BloqueDeEjercicio';
+import { BloqueDeEjercicio, resumenDeSerie, resumenSinPartir } from '@/gimnasio/BloqueDeEjercicio';
 import {
   entrenoNuevo,
   type BloqueDeEjercicios,
@@ -97,10 +97,13 @@ function bloque(props: Partial<Parameters<typeof BloqueDeEjercicio>[0]> = {}) {
       siguiente={null}
       ultimo={false}
       corrigiendo={false}
+      entrenando={false}
+      entrenado={false}
       elegida={null}
       alElegir={() => {}}
       cambiar={() => {}}
       conDeshacer={() => {}}
+      alHacerAhora={() => {}}
       asegurarVisible={() => {}}
       nuevoId={() => 'nuevo'}
       {...props}
@@ -201,8 +204,9 @@ describe('Un ejercicio en el editor', () => {
     expect(alElegir).toHaveBeenCalledWith(null);
   });
 
-  it('el panel: repetir la anterior con su icono, los campos en fila y Serie hecha, con la marca detrás, en fila con Quitar esta serie', async () => {
-    await render(bloque({ elegida: 's3' }));
+  it('entrenando, el panel: repetir la anterior con su icono, los campos en fila y Hacer ahora, con la flecha detrás, en fila con Quitar esta serie', async () => {
+    const alHacerAhora = jest.fn();
+    await render(bloque({ elegida: 's3', entrenando: true, alHacerAhora }));
     const igual = screen.getByRole('button', { name: 'Igual que la anterior (70 kg × 8)' });
     expect(within(igual).getByTestId('icono-repetir', ocultos)).toBeTruthy();
     // El resumen va con espacios duros: con la letra hasta el 200 %, la línea no se parte dentro de «70 kg × 8».
@@ -214,23 +218,62 @@ describe('Un ejercicio en el editor', () => {
     const campos = within(screen.getByTestId('serie-abierta')).getAllByTestId('campo-con-pasos');
     expect(campos.map((campo) => estilo(campo).flexBasis)).toEqual([anchoEnFila(1), anchoEnFila(1)]);
 
-    // Serie hecha y Quitar esta serie van en una fila que se parte si no caben enteros: Serie hecha
+    // Hacer ahora y Quitar esta serie van en una fila que se parte si no caben enteros: Hacer ahora
     // crece desde su propio ancho. Con flexShrink, Yoga le daría una base de 0 y la fila no se partiría.
     const acciones = screen.getByTestId('acciones');
     expect(acciones).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap', gap: 8 });
     const [caja, quitar] = acciones.children as (typeof acciones)[];
-    expect(caja.props.testID).toBe('hecha');
+    expect(caja.props.testID).toBe('de-la-marca');
     expect(estilo(caja)).toEqual({ flexGrow: 1 });
     expect(quitar.props.accessibilityLabel).toBe('Quitar esta serie');
 
-    // Se ve «Serie hecha», y el lector de pantalla dice lo que hace.
-    const hecha = within(caja).getByRole('button', { name: 'Marcar como serie hecha' });
-    expect(estilo(hecha)).toMatchObject({ backgroundColor: PALETAS.claro.primario, minHeight: 52 });
-    expect(estilo(hecha).boxShadow).toBeUndefined();
-    const marca = within(hecha).getByTestId('icono-hecha', ocultos);
-    const texto = within(hecha).getByText('Serie hecha');
-    expect(hecha.children.indexOf(texto)).toBeGreaterThanOrEqual(0);
-    expect(hecha.children.indexOf(marca)).toBeGreaterThan(hecha.children.indexOf(texto));
+    // Con borde: lo relleno es «Seguir entrenando», abajo.
+    const ahora = within(caja).getByRole('button', { name: 'Hacer ahora' });
+    expect(estilo(ahora)).toMatchObject({ backgroundColor: 'transparent', borderColor: PALETAS.claro.bordeControl });
+    const flecha = within(ahora).getByTestId('icono-siguiente', ocultos);
+    const texto = within(ahora).getByText('Hacer ahora');
+    expect(ahora.children.indexOf(texto)).toBeGreaterThanOrEqual(0);
+    expect(ahora.children.indexOf(flecha)).toBeGreaterThan(ahora.children.indexOf(texto));
+    await fireEvent.press(ahora);
+    expect(alHacerAhora).toHaveBeenCalledWith('s3');
+  });
+
+  it('el panel lleva los campos de lo que mide cada ejercicio, y dice si el peso es por mancuerna', async () => {
+    const campos = () => within(screen.getByTestId('campos')).getAllByText(/^(Peso|Repeticiones|Segundos)/).map((campo) => campo.props.children);
+    await render(bloque({ elegida: 's3' }));
+    expect(campos()).toEqual(['Peso (kg)', 'Repeticiones']);
+    await render(superserie({ elegida: 'r2' }));
+    expect(campos()).toEqual(['Peso (kg por mancuerna)', 'Repeticiones']);
+    await render(superserie({ elegida: 'f2' }));
+    expect(campos()).toEqual(['Repeticiones']);
+    const plancha = { ...PRESS_BANCA, ejercicioIds: ['plancha'], vueltas: [vuelta([serie('p1')])] };
+    await render(bloque({ bloque: plancha, ejercicios: [PLANCHA], elegida: 'p1' }));
+    expect(campos()).toEqual(['Segundos']);
+  });
+
+  it('sin entrenar, el panel de una serie sin hacer solo lleva Quitar esta serie', async () => {
+    await render(bloque({ elegida: 's3' }));
+    const acciones = screen.getByTestId('acciones');
+    expect((acciones.children as (typeof acciones)[]).map((hijo) => hijo.props.accessibilityLabel)).toEqual(['Quitar esta serie']);
+  });
+
+  it('una serie saltada pone «Saltada», en el color tenue, si se ha entrenado; si no, lo apuntado', async () => {
+    const [primera] = PRESS_BANCA.vueltas;
+    const conSaltadas = {
+      ...PRESS_BANCA,
+      vueltas: [primera, vuelta([serie('s2', { saltada: true })]), vuelta([serie('s3', { peso: '75', repeticiones: '6', saltada: true })])],
+    };
+    await render(bloque({ bloque: conSaltadas, entrenado: true }));
+    // También la que tiene números: no se va a guardar.
+    for (const numero of [2, 3]) {
+      const texto = within(fila(`Serie ${numero}: saltada`)).getByText('Saltada');
+      expect(estilo(texto)).toMatchObject({ fontSize: 16, color: PALETAS.claro.textoTenue });
+    }
+    // Los huecos que pone enlazar nacen saltados: al preparar la lista no dicen nada.
+    await render(bloque({ bloque: conSaltadas }));
+    expect(fila('Serie 2: Sin apuntar')).toBeOnTheScreen();
+    expect(fila('Serie 3: 75 kg × 6')).toBeOnTheScreen();
+    expect(screen.queryByText('Saltada')).toBeNull();
   });
 
   it.each([
@@ -250,6 +293,9 @@ describe('Un ejercicio en el editor', () => {
     expect(resumenSinPartir(repeticiones, 1)).toBe(`12${DURO}reps`);
     expect(resumenSinPartir(repeticiones, 2.643)).toBe(`12${DURO}reps`);
     expect(resumenSinPartir(repeticiones, 3.571)).toBe('12 reps');
+    expect(resumenSinPartir(serie('x', { repeticiones: '1' }), 2.643)).toBe(`1${DURO}rep`);
+    expect(resumenDeSerie(serie('x', { repeticiones: '01' }))).toBe('01 rep');
+    expect(resumenDeSerie(serie('x', { repeticiones: '1 ' }))).toBe('1 rep');
     expect(resumenSinPartir(peso, 2.643)).toBe(`60${DURO}kg`);
     for (const escala of [1, 2.643, 3.571]) expect(resumenSinPartir(tiempo, escala)).toBe('1:30');
   });
@@ -270,7 +316,7 @@ describe('Un ejercicio en el editor', () => {
     const quitarLaMarca = screen.getByRole('button', { name: `Quitar la marca de las ${horaDeInstante(T0)}` });
     expect(estilo(quitarLaMarca)).toMatchObject({ backgroundColor: 'transparent', borderColor: PALETAS.claro.bordeControl });
     // El botón ocupa su línea y Quitar esta serie baja a la siguiente.
-    expect(estilo(screen.getByTestId('hecha'))).toEqual({ flexGrow: 1, width: '100%' });
+    expect(estilo(screen.getByTestId('de-la-marca'))).toEqual({ flexGrow: 1, width: '100%' });
     // Aquí la marca va delante: dice que está hecha antes de decir que se puede quitar.
     const marca = within(quitarLaMarca).getByTestId('icono-hecha', ocultos);
     const texto = within(quitarLaMarca).getByText(`Quitar la marca de las ${horaDeInstante(T0)}`);
@@ -314,21 +360,33 @@ describe('Un ejercicio en el editor', () => {
     expect(within(enlazar).getByTestId('icono-enlazar', ocultos).props.tintColor).toBe(PALETAS.claro.texto);
   });
 
-  it('con la letra grande, el número y la marca de cada fila crecen con ella, y Serie hecha ocupa su línea', async () => {
+  it('con la letra grande, el número y la marca de cada fila crecen con ella, y Hacer ahora ocupa su línea', async () => {
     mockEscala = Math.fround(1.3);
-    await render(bloque({ elegida: 's3' }));
+    await render(bloque({ elegida: 's3', entrenando: true }));
     const hecha = fila('Serie 1: 60 kg × 10, hecha');
     expect(estilo(within(hecha).getByTestId('marca-de-hecha')).width).toBeCloseTo(26 * 1.3, 4);
     expect(estilo(within(hecha).getByText('1')).width).toBeCloseTo(24 * 1.3, 4);
     expect(estilo(alFinal('Serie 4: Sin apuntar')).width).toBeCloseTo(26 * 1.3, 4);
-    // «Serie hecha» y «Quitar esta serie» pasan a dos filas, como en la maqueta.
-    expect(estilo(screen.getByTestId('hecha'))).toEqual({ flexGrow: 1, width: '100%' });
+    // «Hacer ahora» y «Quitar esta serie» pasan a dos filas, como en la maqueta.
+    expect(estilo(screen.getByTestId('de-la-marca'))).toEqual({ flexGrow: 1, width: '100%' });
   });
 });
 
 describe('Una superserie en el editor', () => {
   afterEach(() => {
     mockEscala = 1;
+  });
+
+  it('al quitar un ejercicio o una superserie, el aviso dice cuál, sin tener que concordar con su nombre', async () => {
+    const conDeshacer = jest.fn();
+    const pantalla = await render(bloque({ conDeshacer }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Quitar Press banca' }));
+    await pantalla.rerender(superserie({ conDeshacer }));
+    await fireEvent.press(screen.getByRole('button', { name: `Quitar ${NOMBRE_DE_LA_SUPERSERIE}` }));
+    expect(conDeshacer.mock.calls.map(([aviso]) => aviso)).toEqual([
+      'Has quitado Press banca',
+      'Has quitado la superserie de Remo con mancuerna y Fondos en paralelas',
+    ]);
   });
 
   it('lleva arriba la insignia SUPERSERIE, con Separar y Quitar al lado, y debajo el nombre entero con su nota', async () => {
@@ -398,12 +456,14 @@ describe('Una superserie en el editor', () => {
     expect(alFinal('Vuelta 2, Remo con mancuerna: 22 kg × 10, hecha').props.testID).toBe('marca-de-hecha');
   });
 
-  it('en cada ejercicio de la vuelta, el botón se llama Serie hecha y, ya hecha, Quitar la marca con su hora', async () => {
-    await render(superserie({ elegida: 'f2' }));
-    const marcar = screen.getByRole('button', { name: 'Marcar como serie hecha' });
-    expect(within(marcar).getByText('Serie hecha')).toBeOnTheScreen();
+  it('en cada ejercicio de la vuelta, entrenando, sale Hacer ahora y, ya hecho, Quitar la marca con su hora', async () => {
+    const alHacerAhora = jest.fn();
+    await render(superserie({ elegida: 'f2', entrenando: true, alHacerAhora }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Hacer ahora' }));
+    expect(alHacerAhora).toHaveBeenCalledWith('f2');
     for (const [elegida, cuando] of [['r1', T0], ['f1', T0 + 60_000]] as const) {
-      await render(superserie({ elegida }));
+      await render(superserie({ elegida, entrenando: true }));
+      expect(screen.queryByText('Hacer ahora')).toBeNull();
       const nombre = `Quitar la marca de las ${horaDeInstante(cuando)}`;
       expect(within(screen.getByRole('button', { name: nombre })).getByText(nombre)).toBeOnTheScreen();
     }
@@ -579,12 +639,12 @@ describe('Lo que se descansó de verdad después de una serie', () => {
     await render(<Editable inicial={conDescansos('102')} elegida="s1" />);
     expect(screen.getByLabelText(DE_LA_SERIE).props.value).toBe('102');
     await fireEvent.press(screen.getByRole('button', quitarLaMarca()));
-    expect(screen.getByRole('button', { name: 'Marcar como serie hecha' })).toBeOnTheScreen();
+    expect(screen.queryByText(/^Quitar la marca/)).toBeNull();
     expect(campo()).toBeNull();
 
     await render(<Editable inicial={conDescansos('102')} elegida="s1" corrigiendo />);
     await fireEvent.press(screen.getByRole('button', quitarLaMarca()));
-    expect(screen.getByRole('button', { name: 'Marcar como serie hecha' })).toBeOnTheScreen();
+    expect(screen.queryByText(/^Quitar la marca/)).toBeNull();
     expect(screen.getByLabelText(DE_LA_SERIE).props.value).toBe('102');
   });
 

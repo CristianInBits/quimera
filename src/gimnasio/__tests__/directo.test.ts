@@ -41,7 +41,6 @@ import {
   enlazar,
   entrenoNuevo,
   leerBorrador,
-  marcarHecha,
   minutosMedidos,
   nombresDeLosBloques,
   pasoDeSerie,
@@ -58,6 +57,7 @@ import {
   type EntrenoEnEdicion,
   type SerieEnEdicion,
 } from '@/gimnasio/editor';
+import { marcarHecha } from '@/pruebas/marcar';
 
 /** El lunes 14 de diciembre de 2026 a las 18:05, en la hora del móvil. */
 const T = new Date(2026, 11, 14, 18, 5).getTime();

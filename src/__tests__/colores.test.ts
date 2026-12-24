@@ -7,6 +7,7 @@ import {
   sombraDeTarjeta,
   sombraDeTarjetaQueSeAbre,
   sombraDelBotonPrincipal,
+  sombraDelPie,
   type Paleta,
 } from '@/tema/colores';
 
@@ -352,6 +353,7 @@ describe('Las sombras', () => {
     expect(coloresDeSombra(sombraDeEntreno(claro))).toEqual([claro.texto]);
     expect(coloresDeSombra(sombraDeTarjetaQueSeAbre(claro))).toEqual([claro.texto, claro.primario]);
     expect(coloresDeSombra(sombraDelBotonPrincipal(claro))).toEqual([claro.primario]);
+    expect(coloresDeSombra(sombraDelPie(claro))).toEqual([claro.texto, claro.texto]);
   });
 
   it('en oscuro, la del botón principal va en el color de las acciones', () => {
@@ -373,6 +375,9 @@ describe('Las sombras', () => {
     expect(sombraDeTarjetaQueSeAbre(oscuro)).toBeUndefined();
     expect(sombraDelBotonPrincipal(claro)).toBe('0 8px 20px rgba(93, 56, 39, 0.2)');
     expect(sombraDelBotonPrincipal(oscuro)).toBe('0 8px 24px rgba(207, 141, 96, 0.16)');
+    // La del pie de la lista va hacia arriba.
+    expect(sombraDelPie(claro)).toBe('0 -2px 6px rgba(31, 28, 26, 0.05), 0 -10px 28px rgba(31, 28, 26, 0.1)');
+    expect(sombraDelPie(oscuro)).toBe('0 -10px 28px rgba(0, 0, 0, 0.45)');
   });
 });
 

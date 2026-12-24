@@ -26,8 +26,20 @@ const HUECO = espacio[1];
 const ANCHO_DE_CIFRA = 0.58;
 /** Lo que ocupa «62,5» en cifras: el número que tiene que caber siempre en su letra. */
 const CIFRAS_MINIMAS = 3.5;
-/** El tamaño del icono de los botones de menos y más, que crece con la letra del sistema. */
-const ICONO_DEL_PASO = 20;
+
+/**
+ * Lo que miden el campo de siempre y el grande, el de la serie que toca en
+ * «Entrenar», que se toca deprisa y se lee de lejos: la letra del número, el
+ * lado de los botones de menos y más y su icono, el alto de la caja y su
+ * esquina, el hueco entre la caja y los botones, y la letra de la etiqueta. El
+ * icono crece con la letra del sistema.
+ */
+const MEDIDAS = {
+  normal: { letra: LETRA, paso: toqueMinimo, icono: 20, alto: 52, esquina: radio.control, hueco: HUECO, etiqueta: texto.s },
+  grande: { letra: 52, paso: 68, icono: 28, alto: 76, esquina: radio.grande, hueco: espacio[3], etiqueta: texto.m },
+} as const;
+
+type Tamano = keyof typeof MEDIDAS;
 
 /** Lo que ocupa un número escrito, en cifras: la coma o el punto cuentan media. */
 function cifrasDe(valor: string): number {
@@ -48,15 +60,26 @@ function cifrasParaLaLetra(valor: string, decimales: boolean): number {
 /**
  * Lo que mide de lado un botón de menos o de más: 48, o lo que pida su icono
  * si la letra del sistema es enorme, como con los tamaños de accesibilidad
- * del iPhone, con su borde y un poco de aire alrededor.
+ * del iPhone, con su borde y un poco de aire alrededor. En el grande, 68.
  */
-function ladoDelPaso(fontScale: number): number {
-  return Math.max(toqueMinimo, ICONO_DEL_PASO * fontScale + 2 * (BORDE + HUECO));
+function ladoDelPaso(fontScale: number, tamano: Tamano = 'normal'): number {
+  const { paso, icono } = MEDIDAS[tamano];
+  return Math.max(paso, icono * fontScale + 2 * (BORDE + HUECO));
+}
+
+/**
+ * El tamaño de la letra del número, si cabe. El del grande, que ya se lee de
+ * lejos, no crece con la letra del sistema (allowFontScaling): mide siempre lo
+ * mismo, o lo que mida el de siempre si con ella llega a ser más grande.
+ */
+function letraDelNumero(fontScale: number, tamano: Tamano): number {
+  const { letra } = MEDIDAS[tamano];
+  return tamano === 'grande' ? Math.max(letra, LETRA * fontScale) : letra;
 }
 
 /** Lo que mide la caja del número en el campo más estrecho de una fila: lo justo para «62,5» en su letra. */
-function cajaMinima(fontScale: number): number {
-  return CIFRAS_MINIMAS * ANCHO_DE_CIFRA * LETRA * fontScale + 2 * (BORDE + RELLENO);
+function cajaMinima(fontScale: number, letra = LETRA): number {
+  return CIFRAS_MINIMAS * ANCHO_DE_CIFRA * letra * fontScale + 2 * (BORDE + RELLENO);
 }
 
 /**
@@ -76,11 +99,19 @@ export function anchoEnFila(fontScale: number): number {
  * estrecho. Hasta saber lo que mide la caja se cuenta con la más estrecha que
  * puede tener en una fila.
  */
-export function letraQueCabe(valor: string, caja: number | null, fontScale: number, decimales = false): number {
+export function letraQueCabe(
+  valor: string,
+  caja: number | null,
+  fontScale: number,
+  decimales = false,
+  tamano: Tamano = 'normal',
+): number {
+  const letra = letraDelNumero(fontScale, tamano);
+  const escala = tamano === 'grande' ? 1 : fontScale;
   const cifras = cifrasParaLaLetra(valor, decimales);
-  if (cifras === 0) return LETRA;
-  const sitio = (caja ?? cajaMinima(fontScale)) - 2 * (BORDE + RELLENO);
-  return Math.max(LETRA_MINIMA, Math.min(LETRA, sitio / (cifras * ANCHO_DE_CIFRA * fontScale)));
+  if (cifras === 0) return letra;
+  const sitio = (caja ?? cajaMinima(escala, letra)) - 2 * (BORDE + RELLENO);
+  return Math.max(LETRA_MINIMA, Math.min(letra, sitio / (cifras * ANCHO_DE_CIFRA * escala)));
 }
 
 /**
@@ -88,10 +119,20 @@ export function letraQueCabe(valor: string, caja: number | null, fontScale: numb
  * borde de los controles, como el campo de al lado: el color de las acciones
  * queda para la acción de la pantalla.
  */
-function Paso({ sentido, etiqueta, alPulsar }: { sentido: 1 | -1; etiqueta: string; alPulsar: () => void }) {
+function Paso({
+  sentido,
+  etiqueta,
+  tamano,
+  alPulsar,
+}: {
+  sentido: 1 | -1;
+  etiqueta: string;
+  tamano: Tamano;
+  alPulsar: () => void;
+}) {
   const paleta = usePaleta();
   const { fontScale } = useWindowDimensions();
-  const lado = ladoDelPaso(fontScale);
+  const lado = ladoDelPaso(fontScale, tamano);
   return (
     <Pressable
       accessibilityRole="button"
@@ -109,7 +150,7 @@ function Paso({ sentido, etiqueta, alPulsar }: { sentido: 1 | -1; etiqueta: stri
         pressed && estilos.pulsado,
       ]}
     >
-      <Icono nombre={sentido === 1 ? 'mas' : 'menos'} color={paleta.texto} tamano={ICONO_DEL_PASO} />
+      <Icono nombre={sentido === 1 ? 'mas' : 'menos'} color={paleta.texto} tamano={MEDIDAS[tamano].icono} />
     </Pressable>
   );
 }
@@ -125,6 +166,7 @@ export function CampoConPasos({
   decimales = false,
   ayuda = null,
   enFila = false,
+  tamano = 'normal',
   alCambiar,
   alDarUnPaso,
 }: {
@@ -141,11 +183,14 @@ export function CampoConPasos({
    * (flexWrap). Con la letra grande, cada uno ocupa la línea entera.
    */
   enFila?: boolean;
+  /** El grande es el de la serie que toca en «Entrenar»: va suelto, con la etiqueta en el centro. */
+  tamano?: Tamano;
   alCambiar: (valor: string) => void;
   alDarUnPaso: (sentido: 1 | -1) => void;
 }) {
   const paleta = usePaleta();
   const { fontScale } = useWindowDimensions();
+  const medidas = MEDIDAS[tamano];
   const entrada = useRef<ComponentRef<typeof TextInput>>(null);
   // Lo que mide la caja del número. Se mide antes de pintarse, para que el
   // número salga ya con su letra; onLayout sigue los cambios de ancho de después.
@@ -167,9 +212,17 @@ export function CampoConPasos({
         },
       ]}
     >
-      <Text style={[estilos.etiqueta, { color: paleta.textoTenue }]}>{etiqueta}</Text>
-      <View testID="controles" style={estilos.controles}>
-        <Paso sentido={-1} etiqueta={`Bajar ${etiquetaAccesible}`} alPulsar={() => alDarUnPaso(-1)} />
+      <Text
+        style={[
+          estilos.etiqueta,
+          { color: paleta.textoTenue, fontSize: medidas.etiqueta },
+          tamano === 'grande' && estilos.etiquetaCentrada,
+        ]}
+      >
+        {etiqueta}
+      </Text>
+      <View testID="controles" style={[estilos.controles, { gap: medidas.hueco }]}>
+        <Paso sentido={-1} etiqueta={`Bajar ${etiquetaAccesible}`} tamano={tamano} alPulsar={() => alDarUnPaso(-1)} />
         <TextInput
           {...coloresDelCursor(paleta, Platform.OS === 'android' ? 'android' : 'ios')}
           ref={entrada}
@@ -177,20 +230,23 @@ export function CampoConPasos({
           value={valor}
           onChangeText={alCambiar}
           onLayout={(evento) => setCaja(evento.nativeEvent.layout.width)}
+          allowFontScaling={tamano !== 'grande'}
           keyboardType={decimales ? 'decimal-pad' : 'number-pad'}
           selectTextOnFocus
           style={[
             datos,
             estilos.entrada,
             {
-              fontSize: letraQueCabe(valor, caja, fontScale, decimales),
+              minHeight: medidas.alto,
+              borderRadius: medidas.esquina,
+              fontSize: letraQueCabe(valor, caja, fontScale, decimales, tamano),
               color: paleta.texto,
               backgroundColor: paleta.campo,
               borderColor: paleta.bordeControl,
             },
           ]}
         />
-        <Paso sentido={1} etiqueta={`Subir ${etiquetaAccesible}`} alPulsar={() => alDarUnPaso(1)} />
+        <Paso sentido={1} etiqueta={`Subir ${etiquetaAccesible}`} tamano={tamano} alPulsar={() => alDarUnPaso(1)} />
       </View>
       {ayuda !== null && <Text style={[estilos.ayuda, { color: paleta.textoTenue }]}>{ayuda}</Text>}
     </View>
@@ -205,12 +261,14 @@ const estilos = StyleSheet.create({
   },
   etiqueta: {
     marginLeft: espacio[1],
-    fontSize: texto.s,
+  },
+  etiquetaCentrada: {
+    marginLeft: 0,
+    textAlign: 'center',
   },
   controles: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: HUECO,
   },
   paso: {
     borderWidth: BORDE,
@@ -219,9 +277,7 @@ const estilos = StyleSheet.create({
   },
   entrada: {
     flex: 1,
-    minHeight: 52,
     borderWidth: BORDE,
-    borderRadius: radio.control,
     paddingHorizontal: RELLENO,
     paddingVertical: 0,
     fontWeight: '700',

@@ -1,8 +1,10 @@
 import {
   deFecha,
+  deQueDia,
   diaAnterior,
   diasEntre,
   fechaDeInstante,
+  fechaAlEmpezar,
   fechaEnFrase,
   fechaLocal,
   horaDeInstante,
@@ -90,6 +92,21 @@ describe('Las fechas locales', () => {
     expect(fechaEnFrase('2026-11-07', hoy)).toBe('sábado 7 de noviembre');
     expect(fechaEnFrase('2026-11-11', hoy)).toBe('miércoles 11 de noviembre');
     expect(fechaEnFrase('2025-12-31', hoy)).toBe('miércoles 31 de diciembre de 2025');
+  });
+
+  it('fechaAlEmpezar es la misma fecha con mayúscula, y deQueDia, con «de» o «del» delante', () => {
+    const hoy = '2026-11-15';
+    expect(['2026-11-15', '2026-11-14', '2026-11-07'].map((fecha) => fechaAlEmpezar(fecha, hoy))).toEqual([
+      'Hoy',
+      'Ayer',
+      'Sábado 7 de noviembre',
+    ]);
+    expect(['2026-11-15', '2026-11-14', '2026-11-07', '2025-12-31'].map((fecha) => deQueDia(fecha, hoy))).toEqual([
+      'de hoy',
+      'de ayer',
+      'del sábado 7 de noviembre',
+      'del miércoles 31 de diciembre de 2025',
+    ]);
   });
 
   it('textoDeSemana dice esta semana, la pasada o los días, y el año solo si no es el de hoy', () => {

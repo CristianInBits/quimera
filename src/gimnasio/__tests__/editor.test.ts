@@ -17,7 +17,6 @@ import {
   entrenoNuevo,
   igualQueLaAnterior,
   leerBorrador,
-  marcarHecha,
   minutosMedidos,
   nombresDeLosBloques,
   notaDelEjercicio,
@@ -44,6 +43,7 @@ import {
   type VueltaEnEdicion,
 } from '@/gimnasio/editor';
 import { T0, generadorDeIds } from '@/pruebas/datos';
+import { marcarHecha } from '@/pruebas/marcar';
 
 const HOY = '2026-11-15';
 
@@ -437,7 +437,6 @@ describe('El editor de gimnasio', () => {
       expect(saltada(cambiarSerie(x, bloque, segunda, { repeticiones: '6' }))).toBe(false);
       expect(saltada(pasoDeSerie(x, bloque, segunda, 'repeticiones', 1))).toBe(false);
       expect(saltada(igualQueLaAnterior(x, bloque, segunda))).toBe(false);
-      expect(saltada(marcarHecha(x, bloque, segunda, T0))).toBe(false);
       // Nada escrito: sigue saltada.
       expect(saltada(pasoDeSerie(x, bloque, segunda, 'repeticiones', -1))).toBe(true);
       expect(saltada(cambiarSerie(x, bloque, segunda, { repeticiones: ' ' }))).toBe(true);

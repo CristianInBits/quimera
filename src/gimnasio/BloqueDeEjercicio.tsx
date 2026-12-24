@@ -1,16 +1,15 @@
 import { useRef, type ComponentRef } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { Boton } from '@/componentes/Boton';
-import { CampoConPasos } from '@/componentes/CampoConPasos';
 import { Icono } from '@/componentes/Icono';
 import { Tarjeta } from '@/componentes/Tarjeta';
-import type { Medida } from '@/datos/catalogo';
 import type { Ejercicio } from '@/datos/ejercicios';
 import { horaDeInstante } from '@/datos/fechas';
 import { usePaleta } from '@/tema/colores';
 import { datos, esLetraGrande, espacio, radio, texto, titulos, toqueMinimo } from '@/tema/medidas';
 
+import { CamposDeSerie } from './CamposDeSerie';
 import { DescansoDeVerdad } from './DescansoDeVerdad';
 import { Descansos } from './Descansos';
 import {
@@ -19,7 +18,6 @@ import {
   descansoPrevisto,
   enlazar,
   igualQueLaAnterior,
-  marcarHecha,
   notasDelBloque,
   pasoDeSerie,
   quitarBloque,
@@ -27,9 +25,9 @@ import {
   quitarVuelta,
   separar,
   serieVaciaDeDatos,
+  textoDeRepeticiones,
   textoDeSegundos,
   type BloqueDeEjercicios,
-  type CampoDeSerie,
   type EntrenoEnEdicion,
   type NombreDeBloque,
   type SerieEnEdicion,
@@ -47,7 +45,7 @@ export function resumenDeSerie(serie: SerieEnEdicion): string {
   const peso = serie.peso.trim() === '' ? null : `${serie.peso} kg`;
   const reps = serie.repeticiones.trim() === '' ? null : serie.repeticiones;
   if (peso && reps) return `${peso} × ${reps}`;
-  return peso ?? `${reps} reps`;
+  return peso ?? textoDeRepeticiones(serie.repeticiones);
 }
 
 /** El espacio duro: no deja partir la línea donde está. */
@@ -66,17 +64,8 @@ const DURO = '\u00a0';
 export function resumenSinPartir(serie: SerieEnEdicion, fontScale: number): string {
   const resumen = resumenDeSerie(serie);
   if (fontScale <= 2) return resumen.replace(/ /g, DURO);
-  if (fontScale <= 3.3) return resumen.replace(/ (?=kg|reps)/g, DURO).replace('× ', `×${DURO}`);
+  if (fontScale <= 3.3) return resumen.replace(/ (?=kg|rep)/g, DURO).replace('× ', `×${DURO}`);
   return resumen;
-}
-
-const ETIQUETAS: Record<CampoDeSerie, string> = { peso: 'Peso (kg)', repeticiones: 'Repeticiones', segundos: 'Segundos' };
-
-/** Lo que se apunta de un ejercicio: los segundos en una plancha, o el peso y las repeticiones. */
-function camposDe(ejercicio: Ejercicio | undefined): CampoDeSerie[] {
-  const mide = (medida: Medida) => ejercicio?.mide.includes(medida) ?? false;
-  if (mide('tiempo')) return ['segundos'];
-  return [...(mide('peso') ? (['peso'] as const) : []), ...(mide('repeticiones') ? (['repeticiones'] as const) : [])];
 }
 
 /** El hueco del final de cada fila de serie, donde va su marca: hecha, o abierta. */
@@ -86,7 +75,8 @@ const MARCA = 26;
  * Un ejercicio del entreno con sus series, una por línea, o una superserie,
  * con una línea por ejercicio en cada vuelta. La serie elegida se abre debajo
  * con botones grandes: se apunta de pie, con una mano. Lo más usado va arriba
- * del panel: repetir la serie anterior.
+ * del panel: repetir la serie anterior. Marcar una serie como hecha es cosa de
+ * «Entrenar»: aquí se elige cuál se hace ahora y se quita la marca.
  */
 export function BloqueDeEjercicio({
   bloque,
@@ -95,10 +85,13 @@ export function BloqueDeEjercicio({
   siguiente,
   ultimo,
   corrigiendo,
+  entrenando,
+  entrenado,
   elegida,
   alElegir,
   cambiar,
   conDeshacer,
+  alHacerAhora,
   asegurarVisible,
   nuevoId,
 }: {
@@ -113,11 +106,16 @@ export function BloqueDeEjercicio({
   ultimo: boolean;
   /** Si se corrige un entreno guardado: sus series se hicieron, aunque no lleven marca. */
   corrigiendo: boolean;
+  /** Si el entreno está en marcha. */
+  entrenando: boolean;
+  /** Si se ha tocado «Entrenar» alguna vez: entonces, lo saltado lo dice. */
+  entrenado: boolean;
   elegida: string | null;
   alElegir: (serieId: string | null) => void;
   cambiar: (cambio: Cambio) => void;
   /** Hace un cambio que se puede deshacer desde el aviso, como quitar o enlazar. */
   conDeshacer: (aviso: string, cambio: Cambio) => void;
+  alHacerAhora: (id: string) => void;
   /** Desplaza la pantalla hasta que se vea lo que ocupa esta franja de la ventana. */
   asegurarVisible: (desdeArriba: number, alto: number) => void;
   nuevoId: () => string;
@@ -151,14 +149,16 @@ export function BloqueDeEjercicio({
       etiqueta={`Quitar ${nombre.enFrase}`}
       variante="sutil"
       alPulsar={() =>
-        conDeshacer(`${nombre.alEmpezar} ${superserie ? 'quitada' : 'quitado'}`, (e) => quitarBloque(e, bloque.id))
+        conDeshacer(`Has quitado ${nombre.enFrase}`, (e) => quitarBloque(e, bloque.id))
       }
     />
   );
   const marca = { width: MARCA * fontScale, height: MARCA * fontScale, borderRadius: (MARCA * fontScale) / 2 };
-  /** Lo apuntado en una serie, en cifras tabulares, o «Sin apuntar» en el color tenue. */
+  /** Si pone «Saltada» en vez de lo apuntado, que no se va a guardar. */
+  const saltada = (serie: SerieEnEdicion) => serie.saltada && entrenado;
+  /** Lo apuntado en una serie, en cifras tabulares, o «Sin apuntar» o «Saltada» en el color tenue. */
   const textoDelResumen = (serie: SerieEnEdicion) => {
-    const vacia = serieVaciaDeDatos(serie);
+    const vacia = serieVaciaDeDatos(serie) || saltada(serie);
     return (
       <Text
         style={[
@@ -168,7 +168,7 @@ export function BloqueDeEjercicio({
           { color: vacia ? paleta.textoTenue : paleta.texto },
         ]}
       >
-        {resumenDeSerie(serie)}
+        {saltada(serie) ? 'Saltada' : resumenDeSerie(serie)}
       </Text>
     );
   };
@@ -208,7 +208,7 @@ export function BloqueDeEjercicio({
               const abierta = serie.id === elegida;
               const anterior = bloque.vueltas[v - 1]?.series[c];
               const ejercicio = ejercicios[c];
-              const resumen = resumenDeSerie(serie);
+              const resumen = saltada(serie) ? 'saltada' : resumenDeSerie(serie);
               return (
                 // La serie abierta y su panel van juntos, en el fondo suave de lo elegido y con el borde del color de las acciones.
                 <View
@@ -288,23 +288,16 @@ export function BloqueDeEjercicio({
                           alPulsar={() => cambiar((e) => igualQueLaAnterior(e, bloque.id, serie.id))}
                         />
                       )}
-                      <View testID="campos" style={estilos.campos}>
-                        {camposDe(ejercicio).map((campo) => (
-                          <CampoConPasos
-                            key={campo}
-                            etiqueta={
-                              campo === 'peso' && ejercicio?.porMancuerna ? 'Peso (kg por mancuerna)' : ETIQUETAS[campo]
-                            }
-                            valor={serie[campo]}
-                            decimales={campo === 'peso'}
-                            enFila
-                            alCambiar={(valor) => cambiar((e) => cambiarSerie(e, bloque.id, serie.id, { [campo]: valor }))}
-                            alDarUnPaso={(sentido) =>
-                              cambiar((e) => pasoDeSerie(e, bloque.id, serie.id, campo, sentido))
-                            }
-                          />
-                        ))}
-                      </View>
+                      <CamposDeSerie
+                        ejercicio={ejercicio}
+                        numeros={serie}
+                        alCambiar={(campo, valor) =>
+                          cambiar((e) => cambiarSerie(e, bloque.id, serie.id, { [campo]: valor }))
+                        }
+                        alDarUnPaso={(campo, sentido) =>
+                          cambiar((e) => pasoDeSerie(e, bloque.id, serie.id, campo, sentido))
+                        }
+                      />
                       {/* En una superserie se descansa detrás de la vuelta, después de su último ejercicio. */}
                       {c === vuelta.series.length - 1 && (
                         <DescansoDeVerdad
@@ -319,42 +312,32 @@ export function BloqueDeEjercicio({
                           cambiar={cambiar}
                         />
                       )}
-                      {/* Serie hecha y Quitar esta serie van en fila, como en la maqueta, si caben enteros.
+                      {/* Hacer ahora y Quitar esta serie van en fila, como en la maqueta, si caben enteros.
                           Con la letra grande, o ya hecha, que dice la hora, el primero ocupa su línea. */}
                       <View testID="acciones" style={estilos.acciones}>
-                        <View
-                          testID="hecha"
-                          style={[estilos.hecha, (grande || serie.hecha !== null) && estilos.lineaEntera]}
-                        >
-                          <Boton
-                            titulo={
-                              serie.hecha === null ? 'Serie hecha' : `Quitar la marca de las ${horaDeInstante(serie.hecha)}`
-                            }
-                            // El lector de pantalla dice lo que hace: «Serie hecha» le sonaría a que ya lo está.
-                            etiqueta={serie.hecha === null ? 'Marcar como serie hecha' : undefined}
-                            icono="hecha"
-                            iconoDetras={serie.hecha === null}
-                            variante={serie.hecha === null ? 'relleno' : 'secundario'}
-                            alPulsar={() => {
-                              if (serie.hecha !== null) {
-                                // Puede llevarse también lo que se descansó detrás: se puede deshacer, y el aviso lo dice.
-                                conDeshacer('Marca quitada', (e) => quitarMarca(e, bloque.id, serie.id));
-                                return;
-                              }
-                              const ahora = Date.now();
-                              cambiar((e) => marcarHecha(e, bloque.id, serie.id, ahora));
-                              // En una superserie se sigue con el ejercicio siguiente de la vuelta. El
-                              // botón desaparece, así que el lector de pantalla dice adónde se ha ido.
-                              const otra = vuelta.series[c + 1];
-                              alElegir(otra?.id ?? null);
-                              AccessibilityInfo.announceForAccessibility(
-                                otra === undefined
-                                  ? `${superserie ? 'Vuelta' : 'Serie'} ${v + 1} hecha.`
-                                  : `Hecha. Ahora, ${nombre.ejercicios[c + 1]}, vuelta ${v + 1}.`,
-                              );
-                            }}
-                          />
-                        </View>
+                        {serie.hecha !== null ? (
+                          <View testID="de-la-marca" style={[estilos.deLaMarca, estilos.lineaEntera]}>
+                            <Boton
+                              titulo={`Quitar la marca de las ${horaDeInstante(serie.hecha)}`}
+                              icono="hecha"
+                              variante="secundario"
+                              // Puede llevarse también lo que se descansó detrás: se puede deshacer, y el aviso lo dice.
+                              alPulsar={() => conDeshacer('Marca quitada', (e) => quitarMarca(e, bloque.id, serie.id))}
+                            />
+                          </View>
+                        ) : (
+                          entrenando && (
+                            <View testID="de-la-marca" style={[estilos.deLaMarca, grande && estilos.lineaEntera]}>
+                              <Boton
+                                titulo="Hacer ahora"
+                                icono="siguiente"
+                                iconoDetras
+                                variante="secundario"
+                                alPulsar={() => alHacerAhora(serie.id)}
+                              />
+                            </View>
+                          )
+                        )}
                         <Boton
                           titulo={superserie ? `Quitar la vuelta ${v + 1}` : 'Quitar esta serie'}
                           variante="sutil"
@@ -515,11 +498,6 @@ const estilos = StyleSheet.create({
     paddingBottom: 10,
     gap: espacio[2],
   },
-  campos: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: espacio[2],
-  },
   acciones: {
     marginTop: 2,
     flexDirection: 'row',
@@ -528,7 +506,7 @@ const estilos = StyleSheet.create({
   },
   // Sin flexShrink: si en una fila solo un hijo crece y encoge, Yoga le da una base de 0 sin mirar
   // su ancho, y la fila no se parte aunque no quepa.
-  hecha: {
+  deLaMarca: {
     flexGrow: 1,
   },
   // Con width y no con flexBasis: si una base en tanto por ciento llega con el panel ya abierto,

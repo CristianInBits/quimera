@@ -18,6 +18,10 @@ const ICONOS = {
   plegar: { ios: 'chevron.up', android: 'expand_less' },
   cronometro: { ios: 'timer', android: 'timer' },
   repetir: { ios: 'repeat', android: 'repeat' },
+  // Los de «Entrenar»: empezar, volver a la lista y corregir lo que se acaba de hacer.
+  entrenar: { ios: 'play', android: 'play_arrow' },
+  lista: { ios: 'list.bullet', android: 'format_list_bulleted' },
+  corregir: { ios: 'pencil', android: 'edit' },
   // Los de «Tus datos»: la pantalla, hacer y importar una copia, el archivo y lo que cambia al importarlo.
   caja: { ios: 'archivebox', android: 'inventory_2' },
   subir: { ios: 'square.and.arrow.up', android: 'upload' },

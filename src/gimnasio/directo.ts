@@ -152,7 +152,7 @@ function cambiarPaso(e: EntrenoEnEdicion, { b, v }: Sitio, cambio: <T extends Ma
  * carrera que se apunta en la lista lleva la hora en que se empezó, y sola no
  * dice que se esté entrenando: puede ser parte del plan.
  */
-function ultimaEntrenando(e: EntrenoEnEdicion): number | null {
+export function ultimaEntrenando(e: EntrenoEnEdicion): number | null {
   const ultima = ultimaMarca(e);
   return ultima !== null && e.empezado !== null && ultima <= e.empezado ? null : ultima;
 }
@@ -354,15 +354,17 @@ export function otraCarrera(e: EntrenoEnEdicion, idDelBloque: string): EntrenoEn
   return conLoQueToca(x, pasoDe(x, idDelBloque));
 }
 
+/** Si la carrera que se añada en la lista se da por corrida: si ya se ha tocado «Entrenar», aunque el entreno ya no esté en marcha. */
+export const seDaPorCorrida = (e: EntrenoEnEdicion): boolean => e.directo !== null || e.empezado !== null;
+
 /**
- * «Carrera en cinta», añadida en la lista. Si ya se ha tocado «Entrenar», aunque
- * el entreno ya no esté en marcha, es para apuntar una que ya se corrió: nace
- * marcada, a la hora en que se empezó, y no cambia lo que toca. Si no, es parte
- * del plan, y se añade para hacerla.
+ * «Carrera en cinta», añadida en la lista. Si se da por corrida, nace marcada, a
+ * la hora en que se empezó, y no cambia lo que toca. Si no, es parte del plan, y
+ * se añade para hacerla.
  */
 export function apuntarCarrera(e: EntrenoEnEdicion, idDelBloque: string): EntrenoEnEdicion {
   const x = anadirCarrera(e, idDelBloque);
-  if (e.directo === null && e.empezado === null) return x;
+  if (!seDaPorCorrida(e)) return x;
   const cuando = desdeCuandoSeMide(e) ?? e.directo?.desde ?? null;
   return cambiarPaso(x, { b: x.bloques.length - 1, v: 0 }, (y) => ({ ...y, hecha: cuando }));
 }
