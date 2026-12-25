@@ -84,4 +84,22 @@ describe('El selector de ejercicios', () => {
     await fireEvent.press(screen.getByText('Cerrar'));
     expect(alCerrar).toHaveBeenCalledTimes(1);
   });
+
+  it('la fila de grupos no se reparte el alto con la lista: encogida, corta los botones por abajo', async () => {
+    await render(
+      <SelectorDeEjercicio
+        visible
+        ejercicios={[PRESS]}
+        color={PALETAS.claro.texto}
+        alElegir={() => {}}
+        alElegirCarrera={() => {}}
+        alCerrar={() => {}}
+      />,
+    );
+    // Jest no coloca nada: se mira el estilo, que ScrollView trae con los dos a 1.
+    let fila = screen.getByRole('tab', { name: 'Pecho' });
+    while (fila.type !== 'RCTScrollView') fila = fila.parent!;
+    expect(fila.props.horizontal).toBe(true);
+    expect(fila).toHaveStyle({ flexGrow: 0, flexShrink: 0 });
+  });
 });

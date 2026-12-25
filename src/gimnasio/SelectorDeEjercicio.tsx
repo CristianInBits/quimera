@@ -134,9 +134,11 @@ const estilos = StyleSheet.create({
     paddingHorizontal: espacio[4],
     paddingTop: espacio[3],
   },
-  // Sin esto, la fila de grupos se estira y se reparte el alto con la lista.
+  // ScrollView trae los dos a 1, y la fila de grupos se repartiría el alto con la lista: con una lista
+  // corta se estira, y con una larga se encoge y corta los botones por abajo.
   filaDeGrupos: {
     flexGrow: 0,
+    flexShrink: 0,
   },
   grupos: {
     gap: espacio[2],
