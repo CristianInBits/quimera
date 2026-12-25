@@ -147,10 +147,12 @@ export function fechaEnFrase(fecha: string, hoy: string): string {
   return a === partes(hoy)[0] ? texto : `${texto} de ${a}`;
 }
 
+/** Un texto con la primera letra en mayúscula, para empezar una frase o un botón. */
+export const conMayuscula = (texto: string): string => texto.charAt(0).toUpperCase() + texto.slice(1);
+
 /** Como fechaEnFrase, pero para empezar la frase o para un botón: «Hoy», «Ayer» o «Sábado 7 de noviembre». */
 export function fechaAlEmpezar(fecha: string, hoy: string): string {
-  const texto = fechaEnFrase(fecha, hoy);
-  return texto.charAt(0).toUpperCase() + texto.slice(1);
+  return conMayuscula(fechaEnFrase(fecha, hoy));
 }
 
 /** De qué día es algo, dentro de una frase: «de hoy», «de ayer» o «del sábado 7 de noviembre». */
@@ -171,4 +173,19 @@ export function textoDeFecha(fecha: string, hoy: string): string {
   const dia = DIAS[new Date(Date.UTC(a, m - 1, d)).getUTCDay()];
   const texto = `${dia} ${d} ${MESES[m - 1]}`;
   return a === partes(hoy)[0] ? texto : `${texto} ${a}`;
+}
+
+/** Como textoDeFecha, con la hora detrás si se sabe: «Hoy, 18:05» o «jue 12 nov». */
+export function textoDeCuando(fecha: string, hora: string | null, hoy: string): string {
+  return `${textoDeFecha(fecha, hoy)}${hora === null ? '' : `, ${hora}`}`;
+}
+
+/** Lo mismo, entero, para el lector de pantalla: «hoy, a las 18:05» o «jueves 12 de noviembre». */
+export function cuandoEnFrase(fecha: string, hora: string | null, hoy: string): string {
+  return `${fechaEnFrase(fecha, hoy)}${hora === null ? '' : `, a las ${hora}`}`;
+}
+
+/** Como cuandoEnFrase, pero para empezar la frase: «Hoy, a las 18:05». */
+export function cuandoAlEmpezar(fecha: string, hora: string | null, hoy: string): string {
+  return conMayuscula(cuandoEnFrase(fecha, hora, hoy));
 }

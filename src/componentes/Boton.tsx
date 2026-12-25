@@ -14,8 +14,8 @@ import { espacio, radio, toqueMinimo } from '@/tema/medidas';
  * - relleno: como el principal, más bajo y sin sombra. Lo principal dentro de
  *   una caja, como Importar.
  * - mediano: con el borde de los controles, tan alto como el principal. Lo que
- *   va encima del grande, como Otro ejercicio, y Seguir entrenando cuando lo
- *   principal ya es guardar.
+ *   va encima del grande, como Otro ejercicio, y lo que acompaña al principal,
+ *   como Ver la lista, o Entrenar cuando lo que queda es guardar.
  * - secundario: con el borde de los controles. Otra acción que importa, como
  *   Añadir ejercicio.
  * - tonal: el fondo suave de las filas. Ajustes que no pesan, como Cambiar el día.

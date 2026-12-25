@@ -1,4 +1,5 @@
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { renderRouter, screen, testRouter } from 'expo-router/testing-library';
 import { AccessibilityInfo, Alert, Platform, StyleSheet, useColorScheme } from 'react-native';
 
@@ -541,6 +542,25 @@ describe('El historial y el detalle de un entreno', () => {
     // La duración no se tocó: se queda con su medio minuto, y así se ve.
     expect(mockBase.mirar('SELECT duracion_ms FROM entreno')).toEqual([{ duracion_ms: 45 * 60_000 + 30_000 }]);
     expect(screen.getByText('45:30')).toBeOnTheScreen();
+    expect(borradores()).toEqual([]);
+  });
+
+  it('si se vuelve atrás mientras se guardan los cambios, se vuelve una sola vez, al detalle, que ya los tiene', async () => {
+    const entreno = deLaSemanaPasada();
+    await guardar(entreno);
+    const app = await renderRouter(RUTAS, { initialUrl: '/historial' });
+    await fireEvent.press(await screen.findByLabelText(/^Gimnasio, /));
+    await fireEvent.press(await screen.findByText('Corregir'));
+    await tocar(() => screen.getByLabelText('Serie 1: 60 kg × 8'));
+    await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '10');
+    const guardarlos = screen.getByRole('button', { name: 'Guardar los cambios' });
+    await act(async () => {
+      guardarlos.props.onClick({});
+      router.back();
+    });
+    await dejarPasar();
+    expect(app.getPathname()).toBe(`/entreno/${entreno.id}`);
+    expect(await screen.findByText('60 kg × 10')).toBeOnTheScreen();
     expect(borradores()).toEqual([]);
   });
 

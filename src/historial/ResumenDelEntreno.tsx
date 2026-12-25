@@ -3,7 +3,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { EscenarioDeLaMascota, PROPORCIONES_DEL_ESFUERZO } from '@/componentes/EscenarioDeLaMascota';
 import { Tarjeta } from '@/componentes/Tarjeta';
 import type { EntrenoGuardado } from '@/datos/entrenos';
-import { fechaAlEmpezar, textoDeFecha } from '@/datos/fechas';
+import { cuandoAlEmpezar, textoDeCuando } from '@/datos/fechas';
 import { palabraDelEsfuerzo } from '@/gimnasio/editor';
 import { usePaleta } from '@/tema/colores';
 import { datos, esLetraGrande, espacio, texto } from '@/tema/medidas';
@@ -30,11 +30,10 @@ export function ResumenDelEntreno({ entreno, hoy }: { entreno: EntrenoGuardado; 
       <View testID="fila-del-resumen" style={[estilos.fila, grande && estilos.filaApilada]}>
         <View testID="columna-del-resumen" style={[estilos.columna, grande && estilos.columnaApilada]}>
           <Text
-            accessibilityLabel={`${fechaAlEmpezar(entreno.fecha, hoy)}${entreno.hora === null ? '' : `, a las ${entreno.hora}`}`}
+            accessibilityLabel={cuandoAlEmpezar(entreno.fecha, entreno.hora, hoy)}
             style={[datos, estilos.cuando, { color: paleta.texto }]}
           >
-            {textoDeFecha(entreno.fecha, hoy)}
-            {entreno.hora === null ? '' : `, ${entreno.hora}`}
+            {textoDeCuando(entreno.fecha, entreno.hora, hoy)}
           </Text>
           {/* Para el lector de pantalla, la duración en una frase: «55 minutos». */}
           <View testID="duracion" accessible accessibilityLabel={textoDelTiempoGuardado(entreno.duracionMs)} style={estilos.duracion}>

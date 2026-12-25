@@ -18,7 +18,14 @@ import { BloqueDeEjercicio } from './BloqueDeEjercicio';
 import { CarreraEnCinta } from './CarreraEnCinta';
 import { acabar, sePuedeEntrenar, ultimaEntrenando } from './directo';
 import { cambiarEntreno, elegirDia, elegirHora, type EntrenoEnEdicion, type NombreDeBloque } from './editor';
-import { SIN_BORRADOR, duracionMedida, explicacionDeLaDuracion, yaNoSeEntrena } from './textosDeEntrenar';
+import {
+  SIN_BORRADOR,
+  duracionMedida,
+  explicacionDeLaDuracion,
+  quedaGuardarlo,
+  textoDeEntrenar,
+  yaNoSeEntrena,
+} from './textosDeEntrenar';
 
 type Cambio = (e: EntrenoEnEdicion) => EntrenoEnEdicion;
 
@@ -385,10 +392,10 @@ export function ListaDelEntreno({
         >
           {pie === 'el botón' ? (
             <Boton
-              titulo={entreno.directo !== null || empezado ? 'Seguir entrenando' : 'Entrenar'}
+              titulo={textoDeEntrenar(entreno)}
               icono="entrenar"
-              // Acabado el entreno, lo principal ya es guardarlo.
-              variante={entreno.directo === null && empezado ? 'mediano' : 'principal'}
+              // Si lo que queda es guardarlo, lo principal ya es «Guardar».
+              variante={quedaGuardarlo(entreno) ? 'mediano' : 'principal'}
               deshabilitado={guardando}
               alPulsar={alEntrenar}
             />

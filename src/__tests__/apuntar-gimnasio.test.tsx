@@ -1,5 +1,6 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { renderRouter, screen, testRouter } from 'expo-router/testing-library';
 import {
   AccessibilityInfo,
@@ -19,6 +20,7 @@ import Inicio from '@/app/(pestanas)/index';
 import Raiz from '@/app/_layout';
 import Apuntar from '@/app/apuntar';
 import ApuntarGimnasio from '@/app/apuntar/gimnasio';
+import PaginaDeDisciplina from '@/app/disciplina/[disciplina]';
 import { SEGUNDOS_PARA_DESHACER } from '@/componentes/AvisoDeshacer';
 import { ESPERA_TRAS_CAMBIAR } from '@/componentes/useEspera';
 import { p, puertaDe } from '@/datos/base';
@@ -65,6 +67,7 @@ const RUTAS = {
   '(pestanas)/index': Inicio,
   '(pestanas)/historial': Historial,
   'apuntar/index': Apuntar,
+  'disciplina/[disciplina]': PaginaDeDisciplina,
   'apuntar/gimnasio': ApuntarGimnasio,
 };
 
@@ -109,11 +112,12 @@ function tituloDeLaPila() {
   return titulos.at(-1);
 }
 
-/** Abre la app en Inicio y llega al editor como en el móvil: Apuntar un entreno, Gimnasio. */
+/** Abre la app en Inicio y llega al editor como en el móvil: Apuntar un entreno, Gimnasio, Lista. */
 async function abrirElEditor() {
   const app = await renderRouter(RUTAS, { initialUrl: '/' });
   await fireEvent.press(await screen.findByText('Apuntar un entreno'));
-  await fireEvent.press(await screen.findByLabelText('Gimnasio'));
+  await tocarAlSalir('Gimnasio');
+  await tocarAlSalir(/^Lista\./);
   await screen.findByText('Añadir ejercicio');
   await dejarPasar(ESPERA_TRAS_CAMBIAR);
   return app;
@@ -133,6 +137,12 @@ async function tocar(texto: string | RegExp) {
 async function tocarEtiqueta(etiqueta: string | RegExp) {
   await dejarPasar(ESPERA_TRAS_CAMBIAR);
   await fireEvent.press(screen.getByLabelText(etiqueta));
+}
+
+/** Lo mismo, en una pantalla que todavía se está abriendo. */
+async function tocarAlSalir(etiqueta: string | RegExp) {
+  await screen.findByLabelText(etiqueta);
+  await tocarEtiqueta(etiqueta);
 }
 
 async function anadir(grupo: string | null, ejercicio: string) {
@@ -255,25 +265,31 @@ describe('Apuntar un entreno de gimnasio', () => {
   it('al salir enseguida, lo último tecleado llega igual al borrador', async () => {
     await abrirElEditor();
     await apuntarUnPress();
-    await testRouter.back('/apuntar');
+    await testRouter.back('/disciplina/gimnasio');
     await dejarPasar();
     expect(enElBorrador().bloques[0].vueltas[0].series[0]).toMatchObject({ peso: '60', repeticiones: '8' });
   });
 
-  it('al descartar un entreno retomado, Apuntar deja de decir que hay uno a medias', async () => {
+  it('al descartar un entreno retomado, se vuelve a la página de Gimnasio, y ni ella ni Apuntar dicen ya que hay uno a medias', async () => {
     const alerta = espiar(jest.spyOn(Alert, 'alert'));
     const app = await abrirElEditor();
     await apuntarUnPress();
     await dejarPasar();
+    // Vuelve hasta Apuntar, que ya dice que hay uno a medias, y lo retoma.
+    await testRouter.back('/disciplina/gimnasio');
     await testRouter.back('/apuntar');
-    await tocarEtiqueta('Gimnasio, tienes uno a medias');
+    await tocarAlSalir('Gimnasio, tienes uno a medias');
+    await tocarAlSalir('Ver la lista');
     await screen.findByText('60 kg × 8');
     await tocar('Descartar este entreno');
     const botones = alerta.mock.calls[alerta.mock.calls.length - 1][2] ?? [];
     await act(async () => botones.find((b) => b.text === 'Descartar')?.onPress?.());
     await dejarPasar();
-    expect(app.getPathname()).toBe('/apuntar');
-    // Apuntar vuelve a leer el borrador al enfocarse: ya no hay ninguno.
+    expect(app.getPathname()).toBe('/disciplina/gimnasio');
+    // Las dos vuelven a leer el borrador al enfocarse: ya no hay ninguno.
+    expect(await screen.findByRole('button', { name: /^Lista\./ })).toBeOnTheScreen();
+    expect(screen.queryByText('Tienes uno a medias')).toBeNull();
+    await testRouter.back('/apuntar');
     expect(await screen.findByRole('button', { name: 'Gimnasio' })).toBeOnTheScreen();
     expect(screen.queryByText('Tienes uno a medias: sigue donde lo dejaste')).toBeNull();
   });
@@ -282,20 +298,9 @@ describe('Apuntar un entreno de gimnasio', () => {
     await abrirElEditor();
     await apuntarUnPress();
     await dejarPasar();
-    await testRouter.back('/apuntar');
-    await fireEvent.press(await screen.findByLabelText('Gimnasio, tienes uno a medias'));
+    await testRouter.back('/disciplina/gimnasio');
+    await tocarAlSalir('Ver la lista');
     expect(await screen.findByText('60 kg × 8')).toBeOnTheScreen();
-  });
-
-  it('dos toques seguidos en Gimnasio abren un solo editor', async () => {
-    const app = await renderRouter(RUTAS, { initialUrl: '/apuntar' });
-    const gimnasio = await screen.findByLabelText('Gimnasio');
-    await fireEvent.press(gimnasio);
-    await fireEvent.press(gimnasio);
-    await dejarPasar();
-    // La pila de pantallas de la raíz, que va dentro de la del router.
-    const pila = app.getRouterState()?.routes[0]?.state?.routes.map((ruta) => ruta.name);
-    expect(pila).toEqual(['apuntar/index', 'apuntar/gimnasio']);
   });
 
   it('descartar pide confirmación: con Cancelar no borra nada, y con Descartar borra y sale', async () => {
@@ -314,7 +319,7 @@ describe('Apuntar un entreno de gimnasio', () => {
     await act(async () => botones().find((b) => b.text === 'Descartar')?.onPress?.());
     await dejarPasar();
     expect(borrador()).toEqual([]);
-    expect(app.getPathname()).toBe('/apuntar');
+    expect(app.getPathname()).toBe('/disciplina/gimnasio');
   });
 
   it('descartar justo después de teclear no deja borrador', async () => {
@@ -366,8 +371,8 @@ describe('Apuntar un entreno de gimnasio', () => {
     await fireEvent.press(screen.getByLabelText('Añadir una carrera en cinta, como el calentamiento'));
     expect(screen.getByText(/^Ayer, [0-9]{2}:[0-9]{2}$/)).toBeOnTheScreen();
     await dejarPasar();
-    await testRouter.back('/apuntar');
-    await fireEvent.press(await screen.findByLabelText('Gimnasio, tienes uno a medias'));
+    await testRouter.back('/disciplina/gimnasio');
+    await tocarAlSalir('Ver la lista');
     expect(await screen.findByText(/^Ayer, [0-9]{2}:[0-9]{2}$/)).toBeOnTheScreen();
   });
 
@@ -383,8 +388,8 @@ describe('Apuntar un entreno de gimnasio', () => {
     await elegirEnElDialogo('Cambiar el día', hace(1));
     await apuntarUnPress();
     await dejarPasar();
-    await testRouter.back('/apuntar');
-    await tocarEtiqueta('Gimnasio, tienes uno a medias');
+    await testRouter.back('/disciplina/gimnasio');
+    await tocarAlSalir('Ver la lista');
     await screen.findByText('60 kg × 8');
     await tocarEtiqueta('Quitar Press banca');
     await anadir('Core', 'Plancha');
@@ -427,8 +432,8 @@ describe('Apuntar un entreno de gimnasio', () => {
     await volverALaApp();
     expect(screen.getByText('Ayer, 07:30')).toBeOnTheScreen();
     // Y uno sin nada elegido, pero con un ejercicio: el de la víspera sigue siendo de la víspera.
-    await testRouter.back('/apuntar');
-    await tocarEtiqueta('Gimnasio');
+    await testRouter.back('/disciplina/gimnasio');
+    await tocarAlSalir(/^Lista\./);
     await screen.findByText('Añadir ejercicio');
     await anadir(null, 'Press banca');
     await hastaMananaAMediodia();
@@ -504,8 +509,8 @@ describe('Apuntar un entreno de gimnasio', () => {
 
     // Va en el borrador: al salir y volver, sigue ahí.
     await dejarPasar();
-    await testRouter.back('/apuntar');
-    await tocarEtiqueta('Gimnasio, tienes uno a medias');
+    await testRouter.back('/disciplina/gimnasio');
+    await tocarAlSalir('Ver la lista');
     await screen.findByLabelText('Serie 1: 60 kg × 8, hecha');
     await tocarEtiqueta('Serie 1: 60 kg × 8, hecha');
     expect(screen.getByLabelText('Descanso después de la serie 1, en segundos').props.value).toBe('102');
@@ -767,8 +772,8 @@ describe('Apuntar un entreno de gimnasio', () => {
       '90',
     );
     await dejarPasar();
-    await testRouter.back('/apuntar');
-    await tocarEtiqueta('Gimnasio, tienes uno a medias');
+    await testRouter.back('/disciplina/gimnasio');
+    await tocarAlSalir('Ver la lista');
     expect(await screen.findByText('SUPERSERIE')).toBeOnTheScreen();
     expect(screen.getByLabelText('Descansos de la superserie de Press banca y Remo con barra: 1:30 entre vueltas')).toBeOnTheScreen();
     expect(screen.queryByText(/no sabe leer/)).toBeNull();
@@ -893,18 +898,6 @@ describe('Apuntar un entreno de gimnasio', () => {
     expect(screen.queryByText(/no sabe leer/)).toBeNull();
   });
 
-  it('desde Apuntar se elige el gimnasio, y las demás disciplinas salen como pronto y no se abren', async () => {
-    const app = await renderRouter(RUTAS, { initialUrl: '/apuntar' });
-    for (const nombre of ['Hyrox', 'Calistenia', 'Carrera', 'Natación']) {
-      expect(await screen.findByLabelText(`${nombre}, pronto`)).toBeOnTheScreen();
-    }
-    await fireEvent.press(screen.getByLabelText('Hyrox, pronto'));
-    await dejarPasar();
-    expect(app.getPathname()).toBe('/apuntar');
-    await fireEvent.press(screen.getByLabelText('Gimnasio'));
-    await waitFor(() => expect(app.getPathname()).toBe('/apuntar/gimnasio'));
-  });
-
   it('la serie abierta se distingue de las demás: va en el fondo de lo elegido y con el borde del color de las acciones', async () => {
     await abrirElEditor();
     await anadir(null, 'Press banca');
@@ -961,10 +954,10 @@ describe('Apuntar un entreno de gimnasio', () => {
     await abrirElEditor();
     expect(tituloDeLaPila()).toBe('Gimnasio');
     await dejarPasar();
-    expect(anuncio).not.toHaveBeenCalledWith('Gimnasio');
+    expect(anuncio).not.toHaveBeenCalled();
   });
 
-  it('en Android, la pila recibe un título vacío, para que el título con su marca empiece tras la flecha, y TalkBack lo dice', async () => {
+  it('en Android, la pila recibe un título vacío, para que el título con su marca empiece tras la flecha, y TalkBack dice que es la lista', async () => {
     const anuncio = espiar(jest.spyOn(AccessibilityInfo, 'announceForAccessibility'));
     anuncio.mockClear();
     const android = jest.replaceProperty(Platform, 'OS', 'android');
@@ -974,26 +967,155 @@ describe('Apuntar un entreno de gimnasio', () => {
       expect(tituloDeLaPila()).toBe('');
       expect(screen.getByRole('header', { name: 'Gimnasio' })).toBeOnTheScreen();
       // Sin título en la pila, TalkBack no tendría qué decir al abrir la pantalla.
-      expect(anuncio).toHaveBeenCalledWith('Gimnasio');
+      expect(anuncio.mock.calls).toEqual([['Lista del entreno.']]);
       // Y lo dice una vez: no con cada cambio, ni con los errores al guardar.
-      await fireEvent.press(screen.getByLabelText('7, duro'));
-      await fireEvent.press(screen.getByText('Guardar'));
+      await tocarEtiqueta('7, duro');
+      await tocar('Guardar');
       await dejarPasar();
-      expect(anuncio.mock.calls.filter(([texto]) => texto === 'Gimnasio')).toHaveLength(1);
+      expect(anuncio.mock.calls).toEqual([
+        ['Lista del entreno.'],
+        ['Apunta al menos una serie o una carrera. Falta la duración, en minutos.'],
+      ]);
+      // Ni al irse un aviso de deshacer.
+      await tocarEtiqueta('Añadir una carrera en cinta, como el calentamiento');
+      anuncio.mockClear();
+      await tocarEtiqueta('Quitar la carrera en cinta');
+      await dejarPasar(SEGUNDOS_PARA_DESHACER * 1000);
+      expect(screen.queryByText('Deshacer')).toBeNull();
+      expect(anuncio.mock.calls).toEqual([[expect.stringMatching(/Se puede deshacer\.$/)]]);
     } finally {
       android.restore();
     }
   });
 
-  it('al corregir un entreno, la cabecera dice «Corregir entreno», con la marca delante', async () => {
+  it('al corregir un entreno, la cabecera dice «Corregir entreno», con la marca delante, y en el iPhone no se anuncia', async () => {
     const entreno = gimnasioConCalentamiento(generadorDeIds(T0 + 1_000_000));
     await puertaDe(mockBase).escribir((tx) => guardarEntrenoEn(tx, entreno, { ahora: T0 }));
+    const anuncio = espiar(jest.spyOn(AccessibilityInfo, 'announceForAccessibility'));
+    anuncio.mockClear();
     await renderRouter(RUTAS, { initialUrl: `/apuntar/gimnasio?corregir=${entreno.id}` });
     await screen.findByText('Guardar los cambios');
     const titulo = screen.getByRole('header', { name: 'Corregir entreno' });
     const [marca] = (titulo.parent as typeof titulo).children as (typeof titulo)[];
     expect(marca.props.testID).toBe('marca-de-disciplina');
     expect(tituloDeLaPila()).toBe('Corregir entreno');
+    await dejarPasar();
+    expect(anuncio).not.toHaveBeenCalled();
+  });
+
+  it('al corregir en Android, TalkBack dice «Corregir entreno», y no que es la lista', async () => {
+    const entreno = gimnasioConCalentamiento(generadorDeIds(T0 + 1_000_000));
+    await puertaDe(mockBase).escribir((tx) => guardarEntrenoEn(tx, entreno, { ahora: T0 }));
+    const anuncio = espiar(jest.spyOn(AccessibilityInfo, 'announceForAccessibility'));
+    anuncio.mockClear();
+    const android = jest.replaceProperty(Platform, 'OS', 'android');
+    try {
+      await renderRouter(RUTAS, { initialUrl: `/apuntar/gimnasio?corregir=${entreno.id}` });
+      await screen.findByText('Guardar los cambios');
+      await dejarPasar();
+      expect(anuncio.mock.calls).toEqual([['Corregir entreno']]);
+    } finally {
+      android.restore();
+    }
+  });
+
+  /** Uno ya guardado, y otro a medias en la lista, con «Con prisa» en las notas. */
+  async function conUnoGuardadoYOtroAMedias() {
+    const entreno = gimnasioConCalentamiento(generadorDeIds(T0 + 1_000_000));
+    await puertaDe(mockBase).escribir((tx) => guardarEntrenoEn(tx, entreno, { ahora: T0 }));
+    const app = await abrirElEditor();
+    await fireEvent.changeText(screen.getByLabelText('Notas'), 'Con prisa');
+    await dejarPasar();
+    /** Abre el editor de uno de los dos. Con el editor delante es la misma ruta: no abre otra pantalla, solo le cambia los parámetros. */
+    const abrir = (cual: 'el que está a medias' | 'la corrección') =>
+      router.navigate(cual === 'la corrección' ? { pathname: '/apuntar/gimnasio', params: { corregir: entreno.id } } : '/apuntar/gimnasio');
+    return { app, entreno, abrir };
+  }
+  /** Lo mismo, con la corrección del guardado delante, sobre Inicio. */
+  async function corrigiendoConOtroAMedias() {
+    const con = await conUnoGuardadoYOtroAMedias();
+    await act(async () => router.dismissTo('/'));
+    await dejarPasar();
+    await act(async () => con.abrir('la corrección'));
+    await screen.findByText('Guardar los cambios');
+    await dejarPasar(ESPERA_TRAS_CAMBIAR);
+    return con;
+  }
+  const correcciones = () =>
+    mockBase
+      .mirar<{ valor: string }>("SELECT valor FROM ajuste WHERE clave LIKE 'local.correccion.%'")
+      .map(({ valor }) => JSON.parse(valor));
+  /** Las notas del entreno que se ve en el editor, que dicen cuál es. */
+  const notas = () => screen.getByLabelText('Notas').props.value;
+
+  it('abrir el entreno a medias con una corrección delante lo enseña sin nada de ella, y cada uno guarda lo suyo', async () => {
+    const { app, entreno, abrir } = await corrigiendoConOtroAMedias();
+    await tocarEtiqueta('Quitar la carrera en cinta');
+    expect(screen.getByText('Deshacer')).toBeOnTheScreen();
+    await tocar('Añadir ejercicio');
+    expect(screen.getByTestId('selector')).toBeOnTheScreen();
+
+    await act(async () => abrir('el que está a medias'));
+    await dejarPasar(ESPERA_TRAS_CAMBIAR);
+    expect(app.getRouterState()?.routes[0]?.state?.routes.map((ruta) => ruta.name)).toEqual(['(pestanas)', 'apuntar/gimnasio']);
+    expect(screen.getByRole('header', { name: 'Gimnasio' })).toBeOnTheScreen();
+    expect(notas()).toBe('Con prisa');
+    expect(screen.queryByText('Deshacer')).toBeNull();
+    expect(screen.queryByTestId('selector')).toBeNull();
+    await dejarPasar();
+    expect(enElBorrador()).toMatchObject({ notas: 'Con prisa', bloques: [] });
+    expect(correcciones()).toMatchObject([{ id: entreno.id, bloques: [{ tipo: 'ejercicios' }] }]);
+  });
+
+  it('descartar una corrección cuando ya se ha abierto otro entreno en su sitio la quita, y no cierra el que hay delante', async () => {
+    const alerta = espiar(jest.spyOn(Alert, 'alert'));
+    const { app, abrir } = await corrigiendoConOtroAMedias();
+    await fireEvent.changeText(screen.getByLabelText('Notas'), 'De pie');
+    await dejarPasar();
+    expect(correcciones()).toMatchObject([{ notas: 'De pie' }]);
+    alerta.mockClear();
+    await tocar('Descartar los cambios');
+    // La pregunta es del sistema: sigue en la pantalla aunque debajo haya otro entreno.
+    await act(async () => abrir('el que está a medias'));
+    await dejarPasar();
+    await act(async () => alerta.mock.calls[0][2]?.find((boton) => boton.text === 'Descartar')?.onPress?.());
+    await dejarPasar();
+    expect(correcciones()).toEqual([]);
+    expect(app.getPathname()).toBe('/apuntar/gimnasio');
+    expect(notas()).toBe('Con prisa');
+    expect(enElBorrador()).toMatchObject({ notas: 'Con prisa' });
+  });
+
+  it('y al revés: descartar el que estaba a medias no cierra la corrección que hay delante', async () => {
+    const alerta = espiar(jest.spyOn(Alert, 'alert'));
+    const { app, abrir } = await conUnoGuardadoYOtroAMedias();
+    alerta.mockClear();
+    await tocar('Descartar este entreno');
+    await act(async () => abrir('la corrección'));
+    await screen.findByText('Guardar los cambios');
+    await fireEvent.changeText(screen.getByLabelText('Notas'), 'De pie');
+    await act(async () => alerta.mock.calls[0][2]?.find((boton) => boton.text === 'Descartar')?.onPress?.());
+    await dejarPasar();
+    expect(borrador()).toEqual([]);
+    expect(app.getPathname()).toBe('/apuntar/gimnasio');
+    expect(notas()).toBe('De pie');
+    expect(correcciones()).toMatchObject([{ notas: 'De pie' }]);
+  });
+
+  it('si se abre otro entreno mientras se guardan los cambios de uno, se guardan, y se queda delante el que se ha abierto', async () => {
+    const { app, abrir } = await corrigiendoConOtroAMedias();
+    await fireEvent.changeText(screen.getByLabelText('Notas'), 'De pie');
+    await dejarPasar(ESPERA_TRAS_CAMBIAR);
+    const guardar = screen.getByRole('button', { name: 'Guardar los cambios' });
+    await act(async () => {
+      guardar.props.onClick({});
+      abrir('el que está a medias');
+    });
+    await dejarPasar();
+    expect(mockBase.mirar('SELECT notas FROM entreno')).toEqual([{ notas: 'De pie' }]);
+    expect(correcciones()).toEqual([]);
+    expect(app.getPathname()).toBe('/apuntar/gimnasio');
+    expect(notas()).toBe('Con prisa');
   });
 
   it('el editor esconde la barra de navegación de Android, y las pantallas de debajo no', async () => {
@@ -1006,10 +1128,11 @@ describe('Apuntar un entreno de gimnasio', () => {
     };
     const editor = pantallaDe(screen.getByTestId('editor'));
     expect(editor?.props.navigationBarHidden).toBe(true);
-    // Ni Inicio, debajo de todo, ni Apuntar, a la que se vuelve.
+    // Ni Inicio, debajo de todo, ni Apuntar, ni la página de Gimnasio, a la que se vuelve.
     for (const deOtra of [
       screen.getByText('Apuntar un entreno', { includeHiddenElements: true }),
       screen.getByLabelText('Hyrox, pronto', { includeHiddenElements: true }),
+      screen.getByLabelText(/^Lista\./, { includeHiddenElements: true }),
     ]) {
       const pantalla = pantallaDe(deOtra);
       expect(pantalla).not.toBeNull();

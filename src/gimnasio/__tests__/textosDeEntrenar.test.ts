@@ -10,6 +10,7 @@ import {
   enlazar,
   entrenoNuevo,
   nombresDeLosBloques,
+  quitarMarcaDeCarrera,
   type BloqueDeEjercicios,
   type EntrenoEnEdicion,
 } from '@/gimnasio/editor';
@@ -20,11 +21,15 @@ import {
   avisoDeOtra,
   avisoDeSaltar,
   duracionMedida,
+  ejerciciosQueLleva,
+  estaAcabado,
   explicacionDeLaDuracion,
   loQueSale,
   minutosEntrenando,
+  quedaGuardarlo,
   queEs,
   resumenDeCarrera,
+  textoDeEntrenar,
   textoDeHecha,
   textoDeOpcion,
   yaNoSeEntrena,
@@ -317,6 +322,64 @@ describe('Los textos de «Entrenar»', () => {
       'Este entreno es del domingo 15 de noviembre. Guárdalo o descártalo para empezar otro.',
     );
   });
+
+  it('el botón dice «Seguir entrenando» si está en marcha o si ya se ha hecho algo; acabado es con algo hecho y sin estar en marcha', () => {
+    const que = (e: EntrenoEnEdicion) => [textoDeEntrenar(e), estaAcabado(e)];
+    const e = lista(['press', 2]);
+    expect(que(e)).toEqual(['Entrenar', false]);
+    const enMarcha = entrenar(e, AHORA);
+    expect(que(enMarcha)).toEqual(['Seguir entrenando', false]);
+    // Tocado «Entrenar» y vuelto a parar sin hacer nada, se empieza otra vez.
+    expect(que(acabar(enMarcha))).toEqual(['Entrenar', false]);
+    const conUna = hecha(enMarcha, AHORA + MINUTO);
+    expect(que(conUna)).toEqual(['Seguir entrenando', false]);
+    expect(que(acabar(conUna))).toEqual(['Seguir entrenando', true]);
+    // Una carrera apuntada en la lista, sola, no es haber entrenado.
+    expect(que(apuntarCarrera(e, 'c1'))).toEqual(['Entrenar', false]);
+  });
+
+  it('los ejercicios que lleva, cada uno una vez y en su orden, con la carrera en cinta y las superseries', () => {
+    const lleva = (e: EntrenoEnEdicion) => ejerciciosQueLleva(e, EJERCICIOS);
+    expect(lleva(lista())).toBe('Todavía sin ejercicios');
+    expect(lleva(lista(['press', 3]))).toBe('Press banca');
+    expect(lleva(superserie())).toBe('Press banca y Remo con barra');
+    expect(lleva(lista('cinta', ['press', 1], ['remo', 1], ['press', 2], 'cinta'))).toBe('Carrera en cinta, Press banca y Remo con barra');
+    // Con más de tres, los dos primeros y cuántos más. Del que no está en el móvil sale su clave.
+    expect(lleva(lista('cinta', ['press', 1], ['remo', 1], ['sentadilla', 1]))).toBe('Carrera en cinta, Press banca y 2 más');
+    expect(lleva(lista(['sentadilla', 1]))).toBe('sentadilla');
+  });
+
+  it('lo que queda es guardarlo si está acabado, o si se ha apuntado en la lista, con números y con lo que se pone al final', () => {
+    const e = cambiarSerie(lista(['press', 2]), 'b0', 'b0-0', { peso: '60', repeticiones: '8' });
+    expect(quedaGuardarlo(e)).toBe(false);
+    expect(quedaGuardarlo(cambiarEntreno(e, { minutos: '45' }))).toBe(true);
+    expect(quedaGuardarlo(cambiarEntreno(e, { esfuerzo: 7 }))).toBe(true);
+    // Unos espacios no son una duración, ni unas notas, el final de nada.
+    expect(quedaGuardarlo(cambiarEntreno(e, { minutos: ' ', notas: 'Con prisa' }))).toBe(false);
+    // En marcha se sigue, aunque ya tenga la duración escrita.
+    const enMarcha = hecha(entrenar(e, AHORA), AHORA + MINUTO);
+    expect(quedaGuardarlo(cambiarEntreno(enMarcha, { minutos: '45' }))).toBe(false);
+    expect(quedaGuardarlo(acabar(enMarcha))).toBe(true);
+  });
+
+  it('sin ningún número ni nada marcado se está preparando: lo que durará, o un esfuerzo tocado sin querer, no dicen que quede guardarlo', () => {
+    const preparado = cambiarEntreno(lista('cinta', ['press', 2]), { esfuerzo: 7, minutos: '45' });
+    expect(quedaGuardarlo(preparado)).toBe(false);
+    expect(quedaGuardarlo(cambiarCarrera(preparado, 'b0', { minutos: '20' }))).toBe(true);
+    // Acabado sí queda, aunque lo hecho no tenga números: al guardarlo se dirá lo que falta.
+    expect(quedaGuardarlo(acabar(hecha(entrenar(preparado, AHORA), AHORA + MINUTO)))).toBe(true);
+  });
+
+  it('una carrera apuntada como ya corrida cuenta como algo hecho aunque le falten los números; sin la marca vuelve a ser un plan', () => {
+    const enMarcha = apuntarCarrera(entrenar(lista(['press', 2]), AHORA), 'c1');
+    expect(quedaGuardarlo(acabar(enMarcha))).toBe(false);
+    for (const loDelFinal of [{ esfuerzo: 7 }, { minutos: '45' }]) {
+      const e = cambiarEntreno(enMarcha, loDelFinal);
+      expect(quedaGuardarlo(e)).toBe(false);
+      expect(quedaGuardarlo(acabar(e))).toBe(true);
+      expect(quedaGuardarlo(quitarMarcaDeCarrera(acabar(e), 'c1'))).toBe(false);
+    }
+  });
 });
 
 describe('Lo que pasa al tocar «Guardar»', () => {
@@ -357,11 +420,44 @@ describe('Lo que pasa al tocar «Guardar»', () => {
     expect(dicho.que === 'decir lo que falta' && dicho.errores).not.toContain(TODAVIA_NO);
   });
 
-  it('con solo una carrera apuntada en la lista todavía no se ha hecho nada: se dice que no hace falta guardarlo', () => {
+  it.each([
+    ['el esfuerzo', { esfuerzo: 7 }],
+    ['la duración', { minutos: '45' }],
+    ['los dos', CON_TODO],
+  ])('sin ningún número ni nada marcado, aunque ya tenga %s, lo primero sigue siendo que no hace falta guardarlo', (_cual, loDelFinal) => {
+    const dicho = antes(cambiarEntreno(lista(['press', 3]), loDelFinal));
+    expect(dicho.que === 'decir lo que falta' && dicho.errores.slice(0, 2)).toEqual([
+      TODAVIA_NO,
+      'Apunta al menos una serie o una carrera.',
+    ]);
+  });
+
+  it('con solo una carrera apuntada en la lista, y con su distancia, todavía no se ha hecho nada: se dice que no hace falta guardarlo', () => {
     const e = acabar(cambiarCarrera(apuntarCarrera(entrenar(apuntado(), AHORA), 'c1'), 'c1', { kilometros: '2,5', minutos: '20' }));
     const dicho = antes(e);
     expect(dicho.que === 'decir lo que falta' && dicho.errores[0]).toBe(TODAVIA_NO);
     expect(explicacionDeLaDuracion(e, true)).toBe('Escríbela, o toca «Entrenar» y se medirá sola.');
+  });
+
+  it.each([
+    ['sin lo del final', {}, ['Falta el esfuerzo, del 1 al 10.', 'Falta la duración, en minutos.']],
+    ['con el esfuerzo', { esfuerzo: 7 }, ['Falta la duración, en minutos.']],
+    ['con la duración', { minutos: '45' }, ['Falta el esfuerzo, del 1 al 10.']],
+    ['con los dos', CON_TODO, []],
+  ])('con una carrera apuntada como ya corrida y sin distancia, %s, no se dice además que todavía no se ha hecho', (_cual, loDelFinal, loDemas) => {
+    const errores = [
+      'Carrera en cinta: está marcada como hecha, pero no tiene distancia. Escríbela o quita la marca.',
+      ...loDemas,
+    ];
+    const e = cambiarEntreno(acabar(apuntarCarrera(entrenar(lista(['press', 3]), AHORA), 'c1')), loDelFinal);
+    expect(antes(e)).toEqual({ que: 'decir lo que falta', errores });
+    expect(antes(cambiarCarrera(e, 'c1', { minutos: '20' }))).toEqual({ que: 'decir lo que falta', errores });
+    // Sin la marca, lo que hay es un plan.
+    const dicho = antes(quitarMarcaDeCarrera(e, 'c1'));
+    expect(dicho.que === 'decir lo que falta' && dicho.errores.slice(0, 2)).toEqual([
+      TODAVIA_NO,
+      'Apunta al menos una serie o una carrera.',
+    ]);
   });
 
   it('con algo marcado, pregunta por lo que tiene números y se quedó sin marcar, pero antes dice lo que falta', () => {

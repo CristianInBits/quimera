@@ -2,7 +2,7 @@ import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/d
 import { useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
-import { deFecha, fechaLocal, horaLocal, textoDeFecha } from '@/datos/fechas';
+import { deFecha, fechaLocal, horaLocal, textoDeCuando } from '@/datos/fechas';
 import { usePaleta } from '@/tema/colores';
 import { datos, espacio, texto } from '@/tema/medidas';
 
@@ -60,8 +60,7 @@ export function CampoDeFecha({
   return (
     <View style={estilos.contenedor}>
       <Text style={[datos, estilos.valor, { color: paleta.texto }]}>
-        {textoDeFecha(fecha, hoy)}
-        {hora === null ? '' : `, ${hora}`}
+        {textoDeCuando(fecha, hora, hoy)}
       </Text>
       <View style={estilos.botones}>
         <Boton titulo="Cambiar el día" icono="calendario" variante="tonal" alPulsar={() => abrir('date')} />

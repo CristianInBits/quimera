@@ -10,11 +10,13 @@ import {
   cambiarSerie,
   carrerasFueraDeLoMedido,
   descansoPrevisto,
+  ejerciciosDe,
   elegirDia,
   elegirHora,
   empezarAhoraSiVacio,
   enlazar,
   entrenoNuevo,
+  hayHechoSinNumeros,
   igualQueLaAnterior,
   leerBorrador,
   minutosMedidos,
@@ -33,6 +35,7 @@ import {
   separar,
   tieneAlgo,
   tieneMarcas,
+  tieneNumeros,
   ultimaMarca,
   unirConY,
   validar,
@@ -116,6 +119,46 @@ describe('El editor de gimnasio', () => {
     expect(tieneAlgo(despues)).toBe(true);
     // Sin un identificador por ejercicio, no añade nada.
     expect(anadirVuelta(con, bloque, [])).toEqual(con);
+  });
+
+  it('los ejercicios que lleva, por su clave y en su orden, también los de una superserie, y sin las carreras', () => {
+    expect(ejerciciosDe(e)).toEqual([]);
+    let x = anadirCarrera(e, nuevoId());
+    for (const id of ['press-banca', 'remo-barra', 'plancha', 'press-banca']) x = conEjercicio(x, id).e;
+    x = enlazar(x, x.bloques[1].id, nuevoId);
+    expect(x.bloques).toHaveLength(4);
+    expect(ejerciciosDe(x)).toEqual(['press-banca', 'remo-barra', 'plancha', 'press-banca']);
+  });
+
+  it('tiene números si alguna serie o alguna carrera lleva algo escrito y no está saltada', () => {
+    expect(tieneNumeros(e)).toBe(false);
+    const { e: una, bloque, serie } = conEjercicio(anadirCarrera(e, 'cinta'), 'press-banca');
+    const otra = nuevoId();
+    const x = cambiarEntreno(anadirVuelta(una, bloque, [otra]), { esfuerzo: 7, minutos: '45', notas: 'Con prisa' });
+    // Un entreno preparado, con sus ejercicios y sin un solo número en ellos.
+    expect(tieneNumeros(x)).toBe(false);
+    expect(tieneNumeros(cambiarSerie(x, bloque, serie, { peso: '60' }))).toBe(true);
+    expect(tieneNumeros(cambiarSerie(x, bloque, otra, { repeticiones: '8' }))).toBe(true);
+    expect(tieneNumeros(cambiarCarrera(x, 'cinta', { kilometros: '2,5' }))).toBe(true);
+    // Lo saltado no se guarda, aunque los lleve.
+    const saltado = (y: EntrenoEnEdicion): EntrenoEnEdicion => ({
+      ...y,
+      bloques: y.bloques.map((b) =>
+        b.tipo === 'carrera'
+          ? { ...b, saltada: true }
+          : { ...b, vueltas: b.vueltas.map((vuelta) => ({ ...vuelta, series: vuelta.series.map((s) => ({ ...s, saltada: true })) })) },
+      ),
+    });
+    expect(tieneNumeros(saltado(cambiarSerie(x, bloque, serie, { peso: '60' })))).toBe(false);
+    expect(tieneNumeros(saltado(cambiarCarrera(x, 'cinta', { kilometros: '2,5' })))).toBe(false);
+  });
+
+  it('en una superserie, basta con los números de uno de sus ejercicios', () => {
+    let x = conEjercicio(conEjercicio(e, 'press-banca').e, 'remo-barra').e;
+    x = enlazar(x, x.bloques[0].id, nuevoId);
+    expect(x.bloques).toHaveLength(1);
+    expect(tieneNumeros(x)).toBe(false);
+    expect(tieneNumeros(cambiarSerie(x, x.bloques[0].id, serieDe(x, 0, 0, 1).id, { repeticiones: '10' }))).toBe(true);
   });
 
   it('los botones suben y bajan un disco, una repetición o cinco segundos, sin bajar de cero', () => {
@@ -684,6 +727,31 @@ describe('El editor de gimnasio', () => {
       expect(validar(cambiarCarrera(x, id, { minutos: '12' }), EJERCICIOS, HOY).errores).toEqual([AVISO]);
       expect(validar(cambiarCarrera(x, id, { kilometros: '2' }), EJERCICIOS, HOY).entreno?.bloques).toHaveLength(1);
       expect(validar(quitarMarcaDeCarrera(x, id), EJERCICIOS, HOY).errores).toEqual(['Apunta al menos una serie o una carrera.']);
+    });
+
+    it('sabe si a algo marcado como hecho le faltan los números, que es lo que se pide completar al guardar', () => {
+      const cinta = nuevoId();
+      const press = conEjercicio(anadirCarrera(e, cinta), 'press-banca');
+      const [delPress, delRemo] = [nuevoId(), nuevoId()];
+      // Una carrera y una superserie de dos vueltas. La serie que se marca es la del segundo ejercicio, en la segunda.
+      const x = anadirVuelta(enlazar(conEjercicio(press.e, 'remo-barra').e, press.bloque, nuevoId), press.bloque, [delPress, delRemo]);
+      const laSerie = marcarHecha(x, press.bloque, delRemo, T0);
+      const laCarrera = conLaCarrera(x, cinta, { hecha: T0 });
+      const casos: [cual: string, e: EntrenoEnEdicion, faltan: boolean][] = [
+        ['nada marcado', x, false],
+        ['una carrera sin marcar, con solo los minutos', cambiarCarrera(x, cinta, { minutos: '20' }), false],
+        ['una serie', laSerie, true],
+        ['una serie con sus números', cambiarSerie(laSerie, press.bloque, delRemo, { repeticiones: '8' }), false],
+        ['una carrera', laCarrera, true],
+        ['una carrera con solo los minutos', cambiarCarrera(laCarrera, cinta, { minutos: '20' }), true],
+        ['una carrera con un espacio por distancia', cambiarCarrera(laCarrera, cinta, { kilometros: ' ' }), true],
+        ['una carrera con la distancia', cambiarCarrera(laCarrera, cinta, { kilometros: '2,5' }), false],
+        ['una carrera saltada', conLaCarrera(laCarrera, cinta, { saltada: true }), false],
+      ];
+      for (const [cual, caso, faltan] of casos) {
+        const sePide = validar(caso, EJERCICIOS, HOY).errores?.some((error) => error.includes('está marcada como hecha'));
+        expect([cual, hayHechoSinNumeros(caso), sePide]).toEqual([cual, faltan, faltan]);
+      }
     });
 
     it('el borrador lo guarda y lo lee, y uno de antes lo lee con su valor de partida', () => {

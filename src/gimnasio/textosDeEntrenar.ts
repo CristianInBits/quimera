@@ -1,5 +1,6 @@
 import type { Ejercicio } from '@/datos/ejercicios';
-import { deQueDia } from '@/datos/fechas';
+import { conMayuscula, deQueDia } from '@/datos/fechas';
+import { resumenDelContenido } from '@/historial/textos';
 
 import {
   cualEs,
@@ -19,9 +20,11 @@ import {
   MINUTOS_MEDIDOS_MINIMOS,
   carrerasDeLaDuracion,
   desdeCuandoSeMide,
+  hayHechoSinNumeros,
   minutosMedidos,
   nombresDeLosBloques,
   textoDeMinutos,
+  tieneNumeros,
   ultimaMarca,
   validar,
   type BloqueDeCarrera,
@@ -31,16 +34,14 @@ import {
   type NombreDeBloque,
 } from './editor';
 
-// Lo que dicen «Entrenar» y la lista mientras se entrena. Como las reglas, son
-// funciones sin efectos: reciben el entreno y devuelven el texto.
+// Lo que dicen «Entrenar», la lista mientras se entrena y la página de Gimnasio.
+// Como las reglas, son funciones sin efectos: reciben el entreno y devuelven el texto.
 
-/** Lo que se dice, en las dos, mientras el móvil no deje guardar el borrador. */
+/** Lo que dicen «Entrenar» y la lista mientras el móvil no deje guardar el borrador. */
 export const SIN_BORRADOR = 'No se ha podido guardar el borrador: si cierras la app, se perderá lo último.';
 
 /** «serie» o, en una superserie, «vuelta». */
 const comoSeLlama = (bloque: BloqueDeEjercicios) => (bloque.ejercicioIds.length > 1 ? 'vuelta' : 'serie');
-
-const conMayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
 /** «Press banca, serie 2 de 3», «La superserie de Press banca y Remo con barra, vuelta 1 de 3» o «Carrera en cinta». */
 export function queEs(e: EntrenoEnEdicion, nombres: NombreDeBloque[], { b, v }: Pick<Paso, 'b' | 'v'>): string {
@@ -198,6 +199,33 @@ export function explicacionDeLaDuracion(e: EntrenoEnEdicion, conEntrenar: boolea
   return `${total}${sumados ? `: ${medidos}` : ','} desde que tocaste «Entrenar» hasta lo último que marcaste${van}${sumados}. Si no fue así, escríbelo.`;
 }
 
+/** Si ya se ha hecho algo y el entreno no está en marcha. */
+export const estaAcabado = (e: EntrenoEnEdicion): boolean => e.directo === null && ultimaEntrenando(e) !== null;
+
+/** Si lleva lo que se apunta al final: el esfuerzo o la duración. */
+const llevaElFinal = (e: EntrenoEnEdicion): boolean => e.esfuerzo !== null || e.minutos.trim() !== '';
+
+/**
+ * Si lo que queda es guardarlo: está acabado, o se ha apuntado en la lista como uno ya hecho, con lo
+ * del final y con números o algo marcado, como la carrera que se añade ya corrida. Con solo lo del
+ * final se está preparando: se ha escrito lo que durará o se ha tocado el esfuerzo sin querer.
+ */
+export const quedaGuardarlo = (e: EntrenoEnEdicion): boolean =>
+  estaAcabado(e) || (e.directo === null && llevaElFinal(e) && (tieneNumeros(e) || ultimaMarca(e) !== null));
+
+/** Lo que pone el botón que abre «Entrenar», en la lista y en la página de Gimnasio. */
+export function textoDeEntrenar(e: EntrenoEnEdicion): string {
+  return e.directo !== null || estaAcabado(e) ? 'Seguir entrenando' : 'Entrenar';
+}
+
+/** Los ejercicios de un entreno a medias, cada uno una vez: «Carrera en cinta, Press banca y 3 más». */
+export function ejerciciosQueLleva(e: EntrenoEnEdicion, ejercicios: ReadonlyMap<string, Ejercicio>): string {
+  const nombres = e.bloques.flatMap((bloque) =>
+    bloque.tipo === 'carrera' ? ['Carrera en cinta'] : bloque.ejercicioIds.map((id) => ejercicios.get(id)?.nombre ?? id),
+  );
+  return resumenDelContenido([...new Set(nombres)], 0) ?? 'Todavía sin ejercicios';
+}
+
 /** Lo que pone en el sitio del botón «Entrenar» si lo último se marcó hace más de cuatro horas. */
 export function yaNoSeEntrena(e: EntrenoEnEdicion, hoy: string): string {
   return `Este entreno es ${deQueDia(e.fecha, hoy)}. Guárdalo o descártalo para empezar otro.`;
@@ -233,8 +261,9 @@ export function antesDeGuardar(
   const cuales = e.selloLeido === null && !preguntadas ? sinMarcar(e, nombresDeLosBloques(e, ejercicios)) : [];
   const { errores } = validar(cuales.length > 0 ? sinLoQueNoSeMarco(e) : e, ejercicios, hoy);
   if (errores !== undefined) {
+    // Si ya se dice que algo está marcado como hecho y le faltan los números, las dos frases se contradirían.
     const pareceSinHacer =
-      sinHacer && e.bloques.length > 0 && e.esfuerzo === null && e.minutos.trim() === '' && sePuedeEntrenar(e, ahora);
+      e.bloques.length > 0 && !quedaGuardarlo(e) && !hayHechoSinNumeros(e) && sePuedeEntrenar(e, ahora);
     return { que: 'decir lo que falta', errores: pareceSinHacer ? [TODAVIA_NO, ...errores] : errores };
   }
   if (cuales.length > 0) return { que: 'preguntar por lo que no se marcó', cuales };

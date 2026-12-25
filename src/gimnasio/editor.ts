@@ -178,6 +178,11 @@ export function tieneAlgo(e: EntrenoEnEdicion): boolean {
   return e.bloques.length > 0 || e.esfuerzo !== null || e.minutos.trim() !== '' || e.notas.trim() !== '';
 }
 
+/** Los ejercicios que lleva, por su clave y en su orden: uno que sale en dos sitios, dos veces. */
+export function ejerciciosDe(e: EntrenoEnEdicion): string[] {
+  return e.bloques.flatMap((bloque) => (bloque.tipo === 'ejercicios' ? bloque.ejercicioIds : []));
+}
+
 /** El paso de los botones: un disco por lado, una repetición, cinco segundos. */
 export const PASOS: Record<CampoDeSerie, number> = { peso: 2.5, repeticiones: 1, segundos: 5 };
 
@@ -813,6 +818,27 @@ export function serieVaciaDeDatos(serie: SerieEnEdicion): boolean {
 
 /** Una serie que no se guarda: la vacía y la saltada, que no se hizo aunque tenga números. */
 const quedaFuera = (serie: SerieEnEdicion): boolean => serie.saltada || serieVaciaDeDatos(serie);
+
+/** Si lleva algo que se guardaría: alguna serie o alguna carrera con números y sin saltar. */
+export function tieneNumeros(e: EntrenoEnEdicion): boolean {
+  return e.bloques.some((bloque) =>
+    bloque.tipo === 'carrera'
+      ? !bloque.saltada && !carreraVaciaDeDatos(bloque)
+      : bloque.vueltas.some((vuelta) => vuelta.series.some((serie) => !quedaFuera(serie))),
+  );
+}
+
+/**
+ * Si a algo marcado como hecho le faltan los números: una serie sin nada escrito, o una carrera sin
+ * la distancia. Al guardar, «validar» pide escribirlos o quitar la marca.
+ */
+export function hayHechoSinNumeros(e: EntrenoEnEdicion): boolean {
+  return e.bloques.some((bloque) =>
+    bloque.tipo === 'carrera'
+      ? bloque.hecha !== null && !bloque.saltada && bloque.kilometros.trim() === ''
+      : bloque.vueltas.some((vuelta) => vuelta.series.some((serie) => serie.hecha !== null && quedaFuera(serie))),
+  );
+}
 
 /**
  * Menos minutos medidos que estos no se dan por buenos como duración: es lo que

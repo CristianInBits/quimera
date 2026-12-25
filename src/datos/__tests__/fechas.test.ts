@@ -1,4 +1,6 @@
 import {
+  cuandoAlEmpezar,
+  cuandoEnFrase,
   deFecha,
   deQueDia,
   diaAnterior,
@@ -11,6 +13,7 @@ import {
   horaLocal,
   lunesDe,
   sumarDias,
+  textoDeCuando,
   textoDeFecha,
   textoDeSemana,
 } from '@/datos/fechas';
@@ -107,6 +110,20 @@ describe('Las fechas locales', () => {
       'del sábado 7 de noviembre',
       'del miércoles 31 de diciembre de 2025',
     ]);
+  });
+
+  it('textoDeCuando, cuandoEnFrase y cuandoAlEmpezar llevan la hora detrás, si se sabe', () => {
+    const hoy = '2026-11-15';
+    expect(textoDeCuando('2026-11-15', '18:05', hoy)).toBe('Hoy, 18:05');
+    expect(textoDeCuando('2026-11-12', '07:30', hoy)).toBe('jue 12 nov, 07:30');
+    expect(textoDeCuando('2026-11-14', null, hoy)).toBe('Ayer');
+    // Lo mismo, entero, para el lector de pantalla: dentro de una frase y para empezarla.
+    expect(cuandoEnFrase('2026-11-15', '18:05', hoy)).toBe('hoy, a las 18:05');
+    expect(cuandoEnFrase('2026-11-12', '07:30', hoy)).toBe('jueves 12 de noviembre, a las 07:30');
+    expect(cuandoEnFrase('2026-11-14', null, hoy)).toBe('ayer');
+    expect(cuandoAlEmpezar('2026-11-15', '18:05', hoy)).toBe('Hoy, a las 18:05');
+    expect(cuandoAlEmpezar('2026-11-12', '07:30', hoy)).toBe('Jueves 12 de noviembre, a las 07:30');
+    expect(cuandoAlEmpezar('2026-11-14', null, hoy)).toBe('Ayer');
   });
 
   it('textoDeSemana dice esta semana, la pasada o los días, y el año solo si no es el de hoy', () => {

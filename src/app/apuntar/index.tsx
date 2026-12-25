@@ -1,14 +1,16 @@
-import { Stack, router, useFocusEffect } from 'expo-router';
+import { Stack, router, useFocusEffect, useIsFocused } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EscenarioDeLaMascota, type ProporcionesDelEscenario } from '@/componentes/EscenarioDeLaMascota';
 import { Icono } from '@/componentes/Icono';
+import { useEspera } from '@/componentes/useEspera';
 import { leerAjuste } from '@/datos/ajustes';
 import { NOMBRE_DE_DISCIPLINA, type Disciplina } from '@/datos/entrenos';
 import { usePuerta } from '@/datos/usarBase';
-import { CLAVE_DEL_BORRADOR, leerBorrador } from '@/gimnasio/editor';
+import { alDia } from '@/gimnasio/directo';
+import { CLAVE_DEL_BORRADOR, leerBorrador, type EntrenoEnEdicion } from '@/gimnasio/editor';
 import { sombraDeTarjetaQueSeAbre, usePaleta } from '@/tema/colores';
 import { esLetraGrande, espacio, radio, titulos } from '@/tema/medidas';
 
@@ -17,9 +19,9 @@ const ESCENARIO = 120;
 /** Las proporciones de la maqueta para Apuntar: el dibujo algo más pequeño y sin asomar por arriba. */
 const PROPORCIONES_DE_APUNTAR: ProporcionesDelEscenario = { arriba: 0.133, interior: 0.733, dibujo: 1.1, alzado: -0.025 };
 
-// Qué entreno apuntar. Las disciplinas llegan de una en una: por ahora solo el
-// gimnasio, en una tarjeta ancha; las demás salen debajo, de dos en dos, para
-// que se vea lo que viene, con su mascota y «Pronto».
+// Qué entreno apuntar. Cada disciplina abre su página. Llegan de una en una: por
+// ahora solo el gimnasio, en una tarjeta ancha; las demás salen debajo, de dos en
+// dos, para que se vea lo que viene, con su mascota y «Pronto».
 const PRONTO: Disciplina[] = ['hyrox', 'calistenia', 'carrera', 'natacion'];
 
 export default function Apuntar() {
@@ -30,22 +32,37 @@ export default function Apuntar() {
   const grande = esLetraGrande(fontScale);
   // La lista llega hasta abajo, por detrás de la barra de navegación de Android.
   const margenes = useSafeAreaInsets();
-  const [aMedias, setAMedias] = useState(false);
+  const [borrador, setBorrador] = useState<EntrenoEnEdicion | null>(null);
+  const aMedias = borrador !== null;
+  const delante = useIsFocused();
+  const responde = useEspera('');
 
-  // Al volver del editor, el borrador puede haber cambiado.
+  // Al volver, el borrador puede haber cambiado.
   useFocusEffect(
     useCallback(() => {
       let vivo = true;
       void puerta
         .leer((l) => leerAjuste(l, CLAVE_DEL_BORRADOR))
         .then((valor) => {
-          if (vivo) setAMedias(leerBorrador(valor) !== null);
+          if (vivo) setBorrador(leerBorrador(valor));
         });
       return () => {
         vivo = false;
       };
     }, [puerta]),
   );
+
+  /**
+   * La página de Gimnasio. Con un entreno en marcha, encima va ya el editor, para volver a él de
+   * un toque, y la página queda debajo, para el botón atrás. Con dos toques quedarían las dos, dos
+   * veces: el segundo no cuenta, ni aunque el móvil se atasque al abrirlas y llegue pasado el medio
+   * segundo, cuando esta pantalla ya no está delante.
+   */
+  const abrirElGimnasio = () => {
+    if (!delante || !responde()) return;
+    router.navigate('/disciplina/gimnasio');
+    if (borrador !== null && alDia(borrador, Date.now()).directo !== null) router.navigate('/apuntar/gimnasio');
+  };
 
   const gimnasio = paleta.disciplina.gimnasio;
   const nombreDelGimnasio = (
@@ -69,7 +86,7 @@ export default function Apuntar() {
         testID="gimnasio"
         accessibilityRole="button"
         accessibilityLabel={aMedias ? 'Gimnasio, tienes uno a medias' : 'Gimnasio'}
-        onPress={() => router.navigate('/apuntar/gimnasio')}
+        onPress={abrirElGimnasio}
         style={({ pressed }) => [
           estilos.gimnasio,
           grande && estilos.gimnasioApilado,

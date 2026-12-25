@@ -21,6 +21,7 @@ import Inicio from '@/app/(pestanas)/index';
 import Raiz from '@/app/_layout';
 import Apuntar from '@/app/apuntar';
 import ApuntarGimnasio from '@/app/apuntar/gimnasio';
+import PaginaDeDisciplina from '@/app/disciplina/[disciplina]';
 import { SEGUNDOS_PARA_DESHACER } from '@/componentes/AvisoDeshacer';
 import { ESPERA_TRAS_CAMBIAR } from '@/componentes/useEspera';
 import * as ajustes from '@/datos/ajustes';
@@ -61,6 +62,7 @@ const RUTAS = {
   '(pestanas)/index': Inicio,
   '(pestanas)/historial': Historial,
   'apuntar/index': Apuntar,
+  'disciplina/[disciplina]': PaginaDeDisciplina,
   'apuntar/gimnasio': ApuntarGimnasio,
 };
 
@@ -136,9 +138,11 @@ const MIDE = { x: 0, y: 700, width: 350, height: 400 };
 /** Los números de los campos, en el orden en que se ven. */
 const numeros = () => screen.getAllByLabelText(/^(Peso|Repeticiones|Segundos|Distancia|Tiempo)/).map((campo) => campo.props.value);
 
+/** Llega a la lista desde «Apuntar un entreno», como en el móvil: Gimnasio, Lista. */
 async function abrirElEditor() {
   const app = await renderRouter(RUTAS, { initialUrl: '/apuntar' });
-  await fireEvent.press(await screen.findByLabelText('Gimnasio'));
+  await tocarAlSalir('Gimnasio');
+  await tocarAlSalir(/^Lista\./);
   await screen.findByText('Añadir ejercicio');
   await dejarPasar(ESPERA_TRAS_CAMBIAR);
   return app;
@@ -158,6 +162,12 @@ async function tocar(texto: string | RegExp) {
 async function tocarEtiqueta(etiqueta: string | RegExp) {
   await dejarPasar(ESPERA_TRAS_CAMBIAR);
   await fireEvent.press(screen.getByLabelText(etiqueta));
+}
+
+/** Lo mismo, en una pantalla que todavía se está abriendo. */
+async function tocarAlSalir(etiqueta: string | RegExp) {
+  await screen.findByLabelText(etiqueta);
+  await tocarEtiqueta(etiqueta);
 }
 
 type Elemento = ReturnType<typeof screen.getByText>;
@@ -355,7 +365,8 @@ describe('Entrenar en el gimnasio', () => {
   it('nada hace caso durante el medio segundo de después de cambiar lo que hay debajo del dedo, ni los botones ni los campos; desplazarse sí se puede', async () => {
     const teclado = conTeclado();
     await renderRouter(RUTAS, { initialUrl: '/apuntar' });
-    await fireEvent.press(await screen.findByLabelText('Gimnasio'));
+    await tocarAlSalir('Gimnasio');
+    await tocarAlSalir(/^Lista\./);
     await screen.findByText('Añadir ejercicio');
     // La lista, al salir.
     expect(loQueSeToca('todo')).toContain('Duración en minutos');
@@ -728,6 +739,45 @@ describe('Entrenar en el gimnasio', () => {
     // Desde la lista, con el entreno en marcha, lo principal es seguir.
     await tocar('Lista');
     expect(estilo(screen.getByRole('button', { name: 'Seguir entrenando' })).backgroundColor).toBe(PALETAS.claro.primario);
+  });
+
+  it('con algo apuntado y con la duración o el esfuerzo, lo principal es guardarlo: «Entrenar» se queda sin relleno', async () => {
+    await abrirElEditor();
+    await anadir('Press banca');
+    const relleno = () => estilo(screen.getByRole('button', { name: 'Entrenar' })).backgroundColor;
+    expect(relleno()).toBe(PALETAS.claro.primario);
+    // Sin ningún número ni nada marcado se está preparando: puede ser lo que durará.
+    await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '45');
+    expect(relleno()).toBe(PALETAS.claro.primario);
+    await fireEvent.changeText(screen.getByLabelText('Repeticiones'), '8');
+    expect(relleno()).toBe('transparent');
+    await fireEvent.changeText(screen.getByLabelText('Duración en minutos'), '');
+    expect(relleno()).toBe(PALETAS.claro.primario);
+    await tocarEtiqueta('7, duro');
+    expect(relleno()).toBe('transparent');
+  });
+
+  it('con una carrera apuntada como ya corrida y el esfuerzo, lo principal es guardarlo, y «Guardar» pide la distancia sin decir que todavía no se ha hecho', async () => {
+    const anuncio = espiar(jest.spyOn(AccessibilityInfo, 'announceForAccessibility'));
+    await abrirElEditor();
+    await anadir('Press banca');
+    await tocar('Entrenar');
+    await tocar('Lista');
+    await tocarEtiqueta('Añadir una carrera en cinta, como el calentamiento');
+    await tocarEtiqueta('7, duro');
+    const relleno = () => estilo(screen.getByRole('button', { name: 'Entrenar' })).backgroundColor;
+    expect(relleno()).toBe('transparent');
+    anuncio.mockClear();
+    await tocar('Guardar');
+    await dejarPasar();
+    const DICE = [
+      'Carrera en cinta: está marcada como hecha, pero no tiene distancia. Escríbela o quita la marca.',
+      'Falta la duración, en minutos.',
+    ];
+    expect(anuncio.mock.calls).toEqual([[DICE.join(' ')]]);
+    // Sin la marca, lo que hay es un plan: lo principal vuelve a ser entrenarlo.
+    await tocarEtiqueta(/^Quitar la marca de las [0-9]{2}:[0-9]{2} de la carrera en cinta$/);
+    expect(relleno()).toBe(PALETAS.claro.primario);
   });
 
   it('al pasar de la lista a «Entrenar» y al volver se cierra el teclado', async () => {
@@ -1120,12 +1170,13 @@ describe('Entrenar en el gimnasio', () => {
     expect(mockBase.mirar('SELECT COUNT(*) AS n FROM bloque')).toEqual([{ n: bloques }]);
   });
 
-  /** Sale del editor y vuelve a entrar, como al cerrar la app y tocar «Gimnasio». */
+  /** Sale hasta «Apuntar un entreno» y vuelve a tocar «Gimnasio», como al abrir la app otra vez. */
   async function salirYVolver(despues = 0) {
     await dejarPasar();
+    await testRouter.back('/disciplina/gimnasio');
     await testRouter.back('/apuntar');
     await dejarPasar(despues);
-    await fireEvent.press(await screen.findByLabelText('Gimnasio, tienes uno a medias'));
+    await tocarAlSalir('Gimnasio, tienes uno a medias');
     await dejarPasar(100);
   }
 
@@ -1145,6 +1196,8 @@ describe('Entrenar en el gimnasio', () => {
     await tocar('Entrenar');
     await tocar('Serie hecha');
     await salirYVolver(4 * 60 * MINUTO + MINUTO);
+    await tocarAlSalir('Ver la lista');
+    await dejarPasar(100);
     expect(entrenando()).toBe(false);
     expect(screen.queryByText('Seguir entrenando')).toBeNull();
     expect(screen.getByText(/^Este entreno es de (hoy|ayer)\. Guárdalo o descártalo para empezar otro\.$/)).toBeOnTheScreen();
@@ -1283,7 +1336,9 @@ describe('Entrenar en el gimnasio', () => {
     expect(entrenando()).toBe(true);
     await salirYVolver(2 * MINUTO);
     expect(entrenando()).toBe(false);
+    // En la página de Gimnasio: no dice «Seguir entrenando».
     await tocar('Entrenar');
+    await dejarPasar(100);
     expect(entrenando()).toBe(true);
     expect(screen.getByLabelText('Llevas 0 minutos')).toBeOnTheScreen();
   });
@@ -1601,7 +1656,7 @@ describe('Entrenar en el gimnasio', () => {
     expect(screen.getByText(`${HASTA}, con 20 minutos de carrera en cinta dentro. Si no fue así, escríbelo.`)).toBeOnTheScreen();
   });
 
-  it('si solo se ha apuntado una carrera en la lista, al acabar el botón sigue siendo «Entrenar»', async () => {
+  it('si solo se ha apuntado una carrera en la lista, al acabar el botón sigue siendo «Entrenar», y si es de otro día no queda nada', async () => {
     await abrirElEditor();
     await anadir('Press banca', null, 2);
     await tocar('Entrenar');
@@ -1612,6 +1667,9 @@ describe('Entrenar en el gimnasio', () => {
     expect(screen.queryByText('Seguir entrenando')).toBeNull();
     expect(estilo(screen.getByRole('button', { name: 'Entrenar' })).backgroundColor).toBe(PALETAS.claro.primario);
     expect(screen.getByText('Escríbela, o toca «Entrenar» y se medirá sola.')).toBeOnTheScreen();
+    // Ni el botón ni por qué no está: no se ha entrenado, se está apuntando.
+    await elegirElDia(1);
+    expect(screen.queryByTestId('pie')).toBeNull();
   });
 
   it('si el móvil no deja guardar el borrador, lo dicen la lista y «Entrenar», hasta que se puede', async () => {

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import { Icono } from '@/componentes/Icono';
 import { ladoDeLaMarca, MarcaDeDisciplina } from '@/componentes/MarcaDeDisciplina';
 import { NOMBRE_DE_DISCIPLINA } from '@/datos/entrenos';
-import { fechaEnFrase, textoDeFecha } from '@/datos/fechas';
+import { cuandoEnFrase, textoDeCuando } from '@/datos/fechas';
 import type { EntradaDelHistorial } from '@/datos/historial';
 import { palabraDelEsfuerzo, textoDeMinutos } from '@/gimnasio/editor';
 import { sombraDeEntreno, usePaleta } from '@/tema/colores';
@@ -35,12 +35,12 @@ export function TarjetaDeEntreno({
   const grande = esLetraGrande(fontScale);
   const colores = paleta.disciplina[entrada.disciplina];
   const nombre = NOMBRE_DE_DISCIPLINA[entrada.disciplina];
-  const cuando = `${textoDeFecha(entrada.fecha, hoy)}${entrada.hora === null ? '' : `, ${entrada.hora}`}`;
+  const cuando = textoDeCuando(entrada.fecha, entrada.hora, hoy);
   const contenido = resumenDelContenido(entrada.ejercicios, entrada.metros);
   const cuanto = `${textoDeMinutos(entrada.minutos)} · esfuerzo ${entrada.esfuerzo}, ${palabraDelEsfuerzo(entrada.esfuerzo)}`;
   // Para el lector de pantalla, la fecha entera y comas en vez de puntos medios.
   const paraLeer = [
-    `${nombre}, ${fechaEnFrase(entrada.fecha, hoy)}${entrada.hora === null ? '' : `, a las ${entrada.hora}`}`,
+    `${nombre}, ${cuandoEnFrase(entrada.fecha, entrada.hora, hoy)}`,
     contenido,
     cuanto,
   ]
