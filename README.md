@@ -45,7 +45,7 @@ El repositorio es público, así que nada privado puede entrar en él. Al clonar
 git config core.hooksPath .githooks
 ```
 
-Rechazan el commit si lleva ficheros de herramientas locales o de la carpeta `privado/`, claves o credenciales, correos que no sean de ejemplo, rutas de una carpeta personal o alguno de los datos personales que cada uno apunta en `privado/palabras-prohibidas.txt`, que no se sube. Para revisar todo el repositorio y su historia de una vez:
+Rechazan el commit si lleva ficheros de herramientas locales, de la carpeta `privado/` o de la de las capturas del móvil, claves o credenciales, correos que no sean de ejemplo, rutas de una carpeta personal o alguno de los datos personales que cada uno apunta en `privado/palabras-prohibidas.txt`, que no se sube. Para revisar todo el repositorio y su historia de una vez:
 
 ```bash
 sh scripts/comprobar-privacidad.sh --todo

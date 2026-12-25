@@ -10,6 +10,9 @@ CLAUDE.local.md
 AGENTS.md
 privado/
 
+# Las capturas que se pasan desde el móvil para enseñar un fallo.
+capturas-desde-mi-movil/
+
 # Secretos y credenciales de las tiendas y de Expo.
 .env
 .env.*
